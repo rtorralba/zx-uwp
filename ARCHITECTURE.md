@@ -18,8 +18,9 @@ Existen dos candidatos principales en C/C++ portables a UWP x64 (MSVC):
 | **Kempston Joystick** | Sí, nativo | Sí, nativo (puerto `$1F`) |
 
 ### Decisión Adoptada
-- **Núcleo elegido**: **`chips` (`zx.h`, licencia zlib/MIT)** complementado con un cargador rápido de cintas `.tap` mediante trap de ROM (`$0556` `LD-BYTES`), manteniendo soporte nativo para snapshots `.z80`.
-- **Motivo**: cero dependencias externas, compilación limpia en MSVC/UWP x64 y licencia permisiva compatible con futura publicación en Microsoft Store.
+- **Núcleo elegido**: **`chips` (`zx.h`, licencia zlib/MIT)** compilado como unidad C11 aislada (`src/uwp/ChipsCore.c`), con arranque directo de **snapshots `.z80`** (v1/v2/v3, 48K y 128K, páginas comprimidas o sin comprimir `0xFFFF`).
+- **ROM limpia sin derechos de Sinclair**: al arrancar snapshots `.z80` ya cargados en RAM (como los que exporta **ZX Game Maker**), se utiliza [MinimalRom.h](src/uwp/MinimalRom.h) —una ROM mínima 100 % original con handler `IM 1` (`$0038` actualizando `FRAMES`), `RETN` (`$0066`) y fuente 8×8 libre (`$3D00`)— con soporte opcional para ROMs externas en `Assets/`.
+- **Motivo**: cero dependencias externas, arranque instantáneo, compilación limpia en MSVC/UWP x64 y licenciamiento apto para futura publicación en Microsoft Store.
 - La interfaz [Emulator.h](src/uwp/Emulator.h) desacopla el núcleo del resto de la app UWP (DirectX 11, XAudio2 y `Windows.Gaming.Input`).
 
 > [!NOTE]
@@ -120,14 +121,16 @@ zx-uwp/
 │   │   ├── ZxUwp.vcxproj.filters
 │   │   ├── Package.appxmanifest
 │   │   ├── pch.h / pch.cpp
-│   │   ├── App.cpp                 # Ciclo de vida CoreWindow + bucle principal 50 Hz
+│   │   ├── App.cpp                 # Ciclo de vida CoreWindow + bucle principal 50 Hz + carga de Assets/game.z80
 │   │   ├── Renderer.h / .cpp       # DirectX 11 + shader nearest-neighbor y scanlines opcionales
-│   │   ├── Emulator.h / .cpp       # Interfaz desacoplada sobre chips/zx.h (stub visual en Fase 1)
-│   │   ├── Audio.h / .cpp          # (Fase 2) XAudio2 ring buffer
+│   │   ├── Audio.h / .cpp          # XAudio2 48 kHz PCM 16-bit estéreo con ring buffer de 4 bloques
+│   │   ├── Emulator.h / .cpp       # Interfaz desacoplada sobre chips/zx.h (48K/128K + AY-3-8912)
+│   │   ├── ChipsCore.c             # Unidad C11 que compila chips/zx.h + cargador .z80 v1/v2/v3
+│   │   ├── MinimalRom.h            # ROM mínima limpia 100 % original (IM 1 + fuente 8x8 en $3D00)
 │   │   ├── Input.h / .cpp          # (Fase 3) Gamepad -> Kempston / Teclado Spectrum
 │   │   ├── Config.h / .cpp         # (Fase 3) Parser ligero de Assets/game.json
-│   │   └── Assets/                 # Iconos base UWP (Square44, Square150, Wide310, SplashScreen, StoreLogo)
-│   └── third_party/                # (Fase 2) Núcleo chips/zx.h
+│   │   └── Assets/                 # Iconos base UWP (+ game.z80 inyectado por juego)
+│   └── third_party/chips/          # Cabeceras single-header de floooh/chips (licencia zlib)
 └── tools/
     └── inject_game.py              # (Fase 4) Script Python: toma plantilla + .tap + iconos -> genera .msix
 ```

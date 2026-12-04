@@ -54,9 +54,12 @@ El motor UWP (emulador + vídeo DirectX 11 + audio XAudio2 + entrada de mando Xb
 ## Estado Actual
 
 - **Fase 1 completada (esqueleto UWP + CI)**:
-  - Núcleo seleccionado: **`chips/zx.h`** (licencia zlib/MIT) + cargador rápido `.tap` (`$0556` `LD-BYTES`), desacoplado tras `src/uwp/Emulator.h`.
-  - Proyecto C++/WinRT UWP x64 (`src/uwp/ZxUwp.sln`, `CoreWindow` + DirectX 11 a 50 Hz con escalado 4:3 *nearest-neighbor* y patrón visual de prueba ZX Spectrum).
-  - Workflow `.github/workflows/build-template.yml` listo para compilar en `windows-latest` y generar los artefactos `zx-uwp-msix-x64` y `zx-uwp-template-x64`.
+  - Proyecto C++/WinRT UWP x64 (`src/uwp/ZxUwp.sln`, `CoreWindow` + DirectX 11 a 50 Hz con escalado 4:3 *nearest-neighbor*).
+  - Workflow `.github/workflows/build-template.yml` verificado en `windows-latest`, generando `zx-uwp-msix-x64` y `zx-uwp-template-x64`.
+- **Fase 2 implementada (núcleo `chips/zx.h` + XAudio2 + `.z80`)**:
+  - Integrado `floooh/chips` (licencia zlib) en `src/third_party/chips/` compilado como unidad C11 (`src/uwp/ChipsCore.c`), con soporte completo 48K y 128K + AY-3-8912 + Kempston.
+  - ROM mínima 100 % original (`src/uwp/MinimalRom.h`) libre de copyright Sinclair para arrancar snapshots `.z80` (v1/v2/v3, comprimidos y sin comprimir `0xFFFF`).
+  - Audio **XAudio2** a 48 kHz (`src/uwp/Audio.h/.cpp`) con ring buffer de 4 bloques y carga automática de `Assets/game.z80`.
 
 ---
 

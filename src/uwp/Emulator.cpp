@@ -1,11 +1,26 @@
 #include "pch.h"
 #include "Emulator.h"
+#include "MinimalRom.h"
+
+#include "../third_party/chips/chips/chips_common.h"
+#include "../third_party/chips/chips/z80.h"
+#include "../third_party/chips/chips/beeper.h"
+#include "../third_party/chips/chips/ay38910.h"
+#include "../third_party/chips/chips/kbd.h"
+#include "../third_party/chips/chips/mem.h"
+#include "../third_party/chips/chips/clk.h"
+#include "../third_party/chips/systems/zx.h"
+
+extern "C"
+{
+    bool zx_uwp_z80_is_128k(const uint8_t* data, size_t size);
+    bool zx_uwp_load_z80(zx_t* sys, const uint8_t* data, size_t size);
+}
 
 namespace zx
 {
     namespace
     {
-        // Pack RGBA8888 (DXGI_FORMAT_R8G8B8A8_UNORM on little-endian x64)
         constexpr uint32_t Rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) noexcept
         {
             return static_cast<uint32_t>(r)
@@ -14,9 +29,7 @@ namespace zx
                 | (static_cast<uint32_t>(a) << 24);
         }
 
-        // Authentic ZX Spectrum 16-color palette (8 normal + 8 bright)
         constexpr std::array<uint32_t, 16> kZxPalette = {
-            // Normal
             Rgba(0x00, 0x00, 0x00), // 0: Black
             Rgba(0x00, 0x00, 0xD7), // 1: Blue
             Rgba(0xD7, 0x00, 0x00), // 2: Red
@@ -25,7 +38,6 @@ namespace zx
             Rgba(0x00, 0xD7, 0xD7), // 5: Cyan
             Rgba(0xD7, 0xD7, 0x00), // 6: Yellow
             Rgba(0xD7, 0xD7, 0xD7), // 7: White
-            // Bright
             Rgba(0x00, 0x00, 0x00), // 8: Bright Black
             Rgba(0x00, 0x00, 0xFF), // 9: Bright Blue
             Rgba(0xFF, 0x00, 0x00), // 10: Bright Red
@@ -37,47 +49,205 @@ namespace zx
         };
     }
 
+    struct Emulator::Impl
+    {
+        zx_t sys{};
+        bool initialized = false;
+        std::vector<float>* audioTarget = nullptr;
+
+        static void AudioCallback(const float* samples, int numSamples, void* userData)
+        {
+            auto* self = static_cast<Impl*>(userData);
+            if (self && self->audioTarget && samples && numSamples > 0)
+            {
+                self->audioTarget->insert(self->audioTarget->end(), samples, samples + numSamples);
+            }
+        }
+    };
+
     Emulator::Emulator()
         : m_framebuffer(static_cast<size_t>(kFrameWidth) * static_cast<size_t>(kFrameHeight), kZxPalette[0])
+        , m_impl(std::make_unique<Impl>())
     {
+        m_rom48 = BuildMinimalRom();
+        m_rom128_0 = m_rom48;
+        m_rom128_1 = m_rom48;
+        m_audioBuffer.reserve(2048);
     }
 
-    Emulator::~Emulator() = default;
+    Emulator::~Emulator()
+    {
+        if (m_impl && m_impl->initialized)
+        {
+            zx_discard(&m_impl->sys);
+            m_impl->initialized = false;
+        }
+    }
+
+    void Emulator::SetCustomRoms(
+        const uint8_t* rom48, size_t rom48Size,
+        const uint8_t* rom128_0, size_t rom128_0Size,
+        const uint8_t* rom128_1, size_t rom128_1Size)
+    {
+        if (rom48 && rom48Size == 0x4000)
+        {
+            std::memcpy(m_rom48.data(), rom48, 0x4000);
+        }
+        if (rom128_0 && rom128_0Size == 0x4000)
+        {
+            std::memcpy(m_rom128_0.data(), rom128_0, 0x4000);
+        }
+        if (rom128_1 && rom128_1Size == 0x4000)
+        {
+            std::memcpy(m_rom128_1.data(), rom128_1, 0x4000);
+        }
+    }
 
     bool Emulator::Initialize(Model model)
     {
         m_model = model;
-        Reset();
+        m_frameCount = 0;
+        m_audioBuffer.clear();
+
+        if (m_impl->initialized)
+        {
+            zx_discard(&m_impl->sys);
+            m_impl->initialized = false;
+        }
+
+        m_impl->audioTarget = &m_audioBuffer;
+
+        zx_desc_t desc{};
+        desc.type = (model == Model::Spectrum128K) ? ZX_TYPE_128 : ZX_TYPE_48K;
+        desc.joystick_type = ZX_JOYSTICKTYPE_KEMPSTON;
+        desc.audio.callback.func = &Impl::AudioCallback;
+        desc.audio.callback.user_data = m_impl.get();
+        desc.audio.num_samples = ZX_DEFAULT_AUDIO_SAMPLES;
+        desc.audio.sample_rate = kSampleRate;
+        desc.audio.beeper_volume = 0.35f;
+        desc.audio.ay_volume = 0.55f;
+
+        desc.roms.zx48k.ptr = m_rom48.data();
+        desc.roms.zx48k.size = m_rom48.size();
+        desc.roms.zx128_0.ptr = m_rom128_0.data();
+        desc.roms.zx128_0.size = m_rom128_0.size();
+        desc.roms.zx128_1.ptr = m_rom128_1.data();
+        desc.roms.zx128_1.size = m_rom128_1.size();
+
+        zx_init(&m_impl->sys, &desc);
+        m_impl->initialized = true;
         return true;
     }
 
     void Emulator::Reset()
     {
         m_frameCount = 0;
-        std::fill(m_framebuffer.begin(), m_framebuffer.end(), kZxPalette[0]);
+        m_audioBuffer.clear();
+        if (m_impl && m_impl->initialized)
+        {
+            zx_reset(&m_impl->sys);
+        }
+    }
+
+    bool Emulator::LoadZ80(const uint8_t* data, size_t size)
+    {
+        if (!data || size < 30)
+        {
+            return false;
+        }
+
+        const Model targetModel = zx_uwp_z80_is_128k(data, size)
+            ? Model::Spectrum128K
+            : Model::Spectrum48K;
+
+        if (!m_impl->initialized || m_model != targetModel)
+        {
+            Initialize(targetModel);
+        }
+
+        const bool ok = zx_uwp_load_z80(&m_impl->sys, data, size);
+        m_hasLoadedProgram = ok;
+        return ok;
     }
 
     bool Emulator::LoadTap(const uint8_t* /*data*/, size_t /*size*/)
     {
-        // Phase 2: integrate chips/zx.h + LD-BYTES ($0556) fast tape loader.
-        return false;
-    }
-
-    bool Emulator::LoadZ80(const uint8_t* /*data*/, size_t /*size*/)
-    {
-        // Phase 2: integrate chips/zx.h snapshot loader.
+        // Optional future extension if .tap loading is needed alongside .z80 snapshots.
         return false;
     }
 
     void Emulator::SetInput(const InputState& input)
     {
         m_input = input;
+        if (m_impl && m_impl->initialized)
+        {
+            zx_joystick(&m_impl->sys, m_input.kempston);
+        }
+    }
+
+    void Emulator::KeyDown(int keyCode)
+    {
+        if (m_impl && m_impl->initialized)
+        {
+            zx_key_down(&m_impl->sys, keyCode);
+        }
+    }
+
+    void Emulator::KeyUp(int keyCode)
+    {
+        if (m_impl && m_impl->initialized)
+        {
+            zx_key_up(&m_impl->sys, keyCode);
+        }
     }
 
     void Emulator::StepFrame()
     {
-        // Phase 1 visual bring-up pattern:
-        // 320x240 frame with classic ZX tape-loading border stripes and 256x192 inner palette bars.
+        if (!m_hasLoadedProgram)
+        {
+            RenderFallbackPattern();
+            ++m_frameCount;
+            return;
+        }
+
+        if (m_impl && m_impl->initialized)
+        {
+            // Execute 1 PAL frame (20,000 us = 50 Hz)
+            zx_exec(&m_impl->sys, 20000);
+            ConvertChipsFramebuffer();
+        }
+        ++m_frameCount;
+    }
+
+    void Emulator::DrainAudioSamples(std::vector<float>& outSamples)
+    {
+        outSamples.clear();
+        if (!m_audioBuffer.empty())
+        {
+            outSamples.swap(m_audioBuffer);
+        }
+    }
+
+    void Emulator::ConvertChipsFramebuffer()
+    {
+        // chips/zx.h produces 320x256 indexed pixels inside a 512-stride buffer.
+        // Crop 8px top and bottom -> crisp 320x240 (4:3) with 24px vertical border.
+        constexpr int kCropY = (ZX_DISPLAY_HEIGHT - kFrameHeight) / 2; // 8
+
+        const uint8_t* srcFb = m_impl->sys.fb;
+        for (int y = 0; y < kFrameHeight; ++y)
+        {
+            const uint8_t* srcRow = srcFb + static_cast<size_t>(y + kCropY) * ZX_FRAMEBUFFER_WIDTH;
+            uint32_t* dstRow = m_framebuffer.data() + static_cast<size_t>(y) * kFrameWidth;
+            for (int x = 0; x < kFrameWidth; ++x)
+            {
+                dstRow[x] = kZxPalette[srcRow[x] & 0x0F];
+            }
+        }
+    }
+
+    void Emulator::RenderFallbackPattern()
+    {
         constexpr int kBorderX = 32;
         constexpr int kBorderY = 24;
         constexpr int kScreenW = 256;
@@ -90,10 +260,9 @@ namespace zx
             uint32_t* row = m_framebuffer.data() + static_cast<size_t>(y) * static_cast<size_t>(kFrameWidth);
             const bool inVerticalScreen = (y >= kBorderY) && (y < kBorderY + kScreenH);
 
-            // Classic cyan/yellow tape-loading stripes in the border
             const uint32_t borderColor = (((y + static_cast<int>(phase * 2)) / 8) & 1)
-                ? kZxPalette[5]  // Cyan
-                : kZxPalette[6]; // Yellow
+                ? kZxPalette[5]
+                : kZxPalette[6];
 
             for (int x = 0; x < kFrameWidth; ++x)
             {
@@ -107,11 +276,9 @@ namespace zx
                 const int sx = x - kBorderX;
                 const int sy = y - kBorderY;
 
-                // Top half: 8 normal ZX colors; bottom half: 8 bright ZX colors
                 const int barIndex = (sx / 32) & 7;
                 const int brightOffset = (sy >= (kScreenH / 2)) ? 8 : 0;
 
-                // Moving 4-pixel indicator bar to confirm 50 Hz animation
                 const int scanX = static_cast<int>((phase * 2) % kScreenW);
                 if (sy >= 88 && sy < 104 && sx >= scanX && sx < scanX + 16)
                 {
@@ -123,7 +290,5 @@ namespace zx
                 }
             }
         }
-
-        ++m_frameCount;
     }
 }

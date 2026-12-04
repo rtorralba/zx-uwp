@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace zx
@@ -19,8 +20,7 @@ namespace zx
         // bit 0: Right, bit 1: Left, bit 2: Down, bit 3: Up, bit 4: Fire
         uint8_t kempston = 0;
 
-        // 8 half-rows of the ZX Spectrum keyboard matrix (active-high here;
-        // the emulator core translates to active-low when reading port 0xFE).
+        // 8 half-rows of the ZX Spectrum keyboard matrix (Phase 3).
         std::array<uint8_t, 8> keyboard{};
     };
 
@@ -40,10 +40,20 @@ namespace zx
         bool Initialize(Model model);
         void Reset();
 
-        bool LoadTap(const uint8_t* data, size_t size);
+        // Optional external ROM overrides (16 KB each). If not set, uses built-in clean MinimalRom.
+        void SetCustomRoms(const uint8_t* rom48, size_t rom48Size, const uint8_t* rom128_0 = nullptr, size_t rom128_0Size = 0, const uint8_t* rom128_1 = nullptr, size_t rom128_1Size = 0);
+
+        // Loads a .z80 snapshot (v1/v2/v3, 48K or 128K, compressed or uncompressed).
+        // Automatically switches the emulated model to match the snapshot.
         bool LoadZ80(const uint8_t* data, size_t size);
+        bool LoadTap(const uint8_t* data, size_t size);
+
+        bool HasLoadedProgram() const noexcept { return m_hasLoadedProgram; }
 
         void SetInput(const InputState& input);
+        void KeyDown(int keyCode);
+        void KeyUp(int keyCode);
+
         void StepFrame();
 
         // Returns a 320x240 RGBA8888 (R in low byte, A in high byte) framebuffer.
@@ -51,12 +61,27 @@ namespace zx
         int FrameWidth() const noexcept { return kFrameWidth; }
         int FrameHeight() const noexcept { return kFrameHeight; }
 
+        // Drains mono float audio samples generated since the last call into outSamples.
+        void DrainAudioSamples(std::vector<float>& outSamples);
+
         Model CurrentModel() const noexcept { return m_model; }
 
     private:
+        struct Impl;
+        void RenderFallbackPattern();
+        void ConvertChipsFramebuffer();
+
         Model m_model = Model::Spectrum128K;
         InputState m_input{};
         uint64_t m_frameCount = 0;
+        bool m_hasLoadedProgram = false;
+
+        std::array<uint8_t, 0x4000> m_rom48{};
+        std::array<uint8_t, 0x4000> m_rom128_0{};
+        std::array<uint8_t, 0x4000> m_rom128_1{};
+
         std::vector<uint32_t> m_framebuffer;
+        std::vector<float> m_audioBuffer;
+        std::unique_ptr<Impl> m_impl;
     };
 }
