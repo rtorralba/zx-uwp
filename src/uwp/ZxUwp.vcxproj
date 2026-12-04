@@ -97,6 +97,9 @@
   <ItemGroup>
     <ClInclude Include="pch.h" />
     <ClInclude Include="Audio.h" />
+    <ClInclude Include="Config.h" />
+    <ClInclude Include="Input.h" />
+    <ClInclude Include="Overlay.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Emulator.h" />
     <ClInclude Include="MinimalRom.h" />
@@ -107,6 +110,9 @@
     </ClCompile>
     <ClCompile Include="App.cpp" />
     <ClCompile Include="Audio.cpp" />
+    <ClCompile Include="Config.cpp" />
+    <ClCompile Include="Input.cpp" />
+    <ClCompile Include="Overlay.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="Emulator.cpp" />
     <ClCompile Include="ChipsCore.c">

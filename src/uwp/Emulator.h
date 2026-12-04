@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Config.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,7 @@ namespace zx
 
         bool HasLoadedProgram() const noexcept { return m_hasLoadedProgram; }
 
+        void SetJoystickMode(JoystickMode mode);
         void SetInput(const InputState& input);
         void KeyDown(int keyCode);
         void KeyUp(int keyCode);

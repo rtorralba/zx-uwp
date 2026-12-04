@@ -127,9 +127,10 @@ zx-uwp/
 │   │   ├── Emulator.h / .cpp       # Interfaz desacoplada sobre chips/zx.h (48K/128K + AY-3-8912)
 │   │   ├── ChipsCore.c             # Unidad C11 que compila chips/zx.h + cargador .z80 v1/v2/v3
 │   │   ├── MinimalRom.h            # ROM mínima limpia 100 % original (IM 1 + fuente 8x8 en $3D00)
-│   │   ├── Input.h / .cpp          # (Fase 3) Gamepad -> Kempston / Teclado Spectrum
-│   │   ├── Config.h / .cpp         # (Fase 3) Parser ligero de Assets/game.json
-│   │   └── Assets/                 # Iconos base UWP (+ game.z80 inyectado por juego)
+│   │   ├── Input.h / .cpp          # Gamepad Xbox (Windows.Gaming.Input) + teclado PC + autoStart
+│   │   ├── Config.h / .cpp         # Parser nativo (Windows.Data.Json) de Assets/game.json
+│   │   ├── Overlay.h / .cpp        # Overlay mínimo de pausa (Continuar / Reiniciar / Scanlines)
+│   │   └── Assets/                 # Iconos base UWP (+ game.z80 y game.json inyectados por juego)
 │   └── third_party/chips/          # Cabeceras single-header de floooh/chips (licencia zlib)
 └── tools/
     └── inject_game.py              # (Fase 4) Script Python: toma plantilla + .tap + iconos -> genera .msix

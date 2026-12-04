@@ -176,6 +176,23 @@ namespace zx
         return false;
     }
 
+    void Emulator::SetJoystickMode(JoystickMode mode)
+    {
+        if (!m_impl || !m_impl->initialized)
+        {
+            return;
+        }
+        zx_joystick_type_t jt = ZX_JOYSTICKTYPE_KEMPSTON;
+        switch (mode)
+        {
+        case JoystickMode::Kempston:  jt = ZX_JOYSTICKTYPE_KEMPSTON;   break;
+        case JoystickMode::Sinclair1: jt = ZX_JOYSTICKTYPE_SINCLAIR_1; break;
+        case JoystickMode::Sinclair2: jt = ZX_JOYSTICKTYPE_SINCLAIR_2; break;
+        case JoystickMode::None:      jt = ZX_JOYSTICKTYPE_NONE;       break;
+        }
+        zx_set_joystick_type(&m_impl->sys, jt);
+    }
+
     void Emulator::SetInput(const InputState& input)
     {
         m_input = input;

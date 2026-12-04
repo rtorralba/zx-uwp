@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "Audio.h"
+#include "Config.h"
 #include "Emulator.h"
+#include "Input.h"
+#include "Overlay.h"
 #include "Renderer.h"
 
 using namespace winrt;
@@ -71,6 +74,7 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
             height,
             static_cast<uint32_t>(m_emulator.FrameWidth()),
             static_cast<uint32_t>(m_emulator.FrameHeight()));
+        m_renderer.SetScanlines(m_config.scanlines);
 
         window.SizeChanged([this](CoreWindow const&, WindowSizeChangedEventArgs const& args)
         {
@@ -86,6 +90,16 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
         window.VisibilityChanged([this](CoreWindow const&, VisibilityChangedEventArgs const& args)
         {
             m_visible = args.Visible();
+        });
+
+        window.KeyDown([this](CoreWindow const&, KeyEventArgs const& args)
+        {
+            m_input.OnVirtualKeyDown(args.VirtualKey(), m_overlay.IsOpen());
+        });
+
+        window.KeyUp([this](CoreWindow const&, KeyEventArgs const& args)
+        {
+            m_input.OnVirtualKeyUp(args.VirtualKey());
         });
 
         DisplayInformation::GetForCurrentView().DpiChanged([this](DisplayInformation const& sender, IInspectable const&)
@@ -120,13 +134,44 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
                 const auto now = Clock::now();
                 if (now >= nextFrameTime)
                 {
-                    m_emulator.StepFrame();
-                    m_emulator.DrainAudioSamples(frameAudio);
-                    if (!frameAudio.empty())
+                    const zx::MenuNavEvents nav = m_input.Poll(m_emulator, m_overlay.IsOpen());
+
+                    if (m_overlay.IsOpen())
                     {
-                        m_audio.SubmitSamples(frameAudio.data(), frameAudio.size());
+                        const zx::OverlayCommand cmd = m_overlay.HandleNav(nav);
+                        if (cmd == zx::OverlayCommand::Restart)
+                        {
+                            RestartGame();
+                        }
+                        else if (cmd == zx::OverlayCommand::ToggleScanlines)
+                        {
+                            m_renderer.SetScanlines(!m_renderer.Scanlines());
+                        }
+
+                        const uint32_t* frame = m_overlay.Render(
+                            m_emulator.Framebuffer(),
+                            m_emulator.FrameWidth(),
+                            m_emulator.FrameHeight(),
+                            m_renderer.Scanlines());
+                        m_renderer.RenderFrame(frame);
                     }
-                    m_renderer.RenderFrame(m_emulator.Framebuffer());
+                    else
+                    {
+                        if (nav.toggleOverlay)
+                        {
+                            m_overlay.Open();
+                        }
+                        else
+                        {
+                            m_emulator.StepFrame();
+                            m_emulator.DrainAudioSamples(frameAudio);
+                            if (!frameAudio.empty())
+                            {
+                                m_audio.SubmitSamples(frameAudio.data(), frameAudio.size());
+                            }
+                        }
+                        m_renderer.RenderFrame(m_emulator.Framebuffer());
+                    }
 
                     nextFrameTime += kFrameDuration;
                     if (now - nextFrameTime > std::chrono::milliseconds(100))
@@ -158,6 +203,10 @@ private:
         const std::filesystem::path pkgRoot(Package::Current().InstalledLocation().Path().c_str());
         const std::filesystem::path assetsDir = pkgRoot / L"Assets";
 
+        // Load Assets/game.json (falls back to ZX Game Maker defaults if absent)
+        m_config = zx::LoadGameConfig(assetsDir / L"game.json");
+        m_input.Configure(m_config);
+
         // Optional external ROM overrides if placed in Assets/
         std::vector<uint8_t> rom48;
         std::vector<uint8_t> rom128_0;
@@ -170,14 +219,34 @@ private:
             rom128_0.empty() ? nullptr : rom128_0.data(), rom128_0.size(),
             rom128_1.empty() ? nullptr : rom128_1.data(), rom128_1.size());
 
-        m_emulator.Initialize(zx::Model::Spectrum128K);
+        m_emulator.Initialize(m_config.model128k ? zx::Model::Spectrum128K : zx::Model::Spectrum48K);
+        m_emulator.SetJoystickMode(m_config.controls.mode);
 
-        // Auto-boot Assets/game.z80 if bundled with the package
-        std::vector<uint8_t> z80Data;
-        if (ReadBinaryFile(assetsDir / L"game.z80", z80Data))
+        // Load configured snapshot (defaults to Assets/game.z80)
+        const std::filesystem::path gamePath = pkgRoot / std::filesystem::path(m_config.file);
+        if (ReadBinaryFile(gamePath, m_z80Bytes) || ReadBinaryFile(assetsDir / L"game.z80", m_z80Bytes))
         {
-            m_emulator.LoadZ80(z80Data.data(), z80Data.size());
+            if (m_emulator.LoadZ80(m_z80Bytes.data(), m_z80Bytes.size()))
+            {
+                m_emulator.SetJoystickMode(m_config.controls.mode);
+            }
         }
+    }
+
+    void RestartGame()
+    {
+        if (!m_z80Bytes.empty())
+        {
+            if (m_emulator.LoadZ80(m_z80Bytes.data(), m_z80Bytes.size()))
+            {
+                m_emulator.SetJoystickMode(m_config.controls.mode);
+            }
+        }
+        else
+        {
+            m_emulator.Reset();
+        }
+        m_input.ResetAutoStart();
     }
 
     void OnActivated(CoreApplicationView const&, IActivatedEventArgs const&)
@@ -186,7 +255,11 @@ private:
     }
 
     CoreWindow m_window{ nullptr };
+    zx::GameConfig m_config{};
+    std::vector<uint8_t> m_z80Bytes;
     zx::Emulator m_emulator;
+    zx::Input m_input;
+    zx::Overlay m_overlay;
     zx::Audio m_audio;
     zx::Renderer m_renderer;
     float m_dpi = 96.0f;

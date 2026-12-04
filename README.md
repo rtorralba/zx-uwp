@@ -60,6 +60,10 @@ El motor UWP (emulador + vídeo DirectX 11 + audio XAudio2 + entrada de mando Xb
   - Integrado `floooh/chips` (licencia zlib) en `src/third_party/chips/` compilado como unidad C11 (`src/uwp/ChipsCore.c`), con soporte completo 48K y 128K + AY-3-8912 + Kempston.
   - ROM mínima 100 % original (`src/uwp/MinimalRom.h`) libre de copyright Sinclair para arrancar snapshots `.z80` (v1/v2/v3, comprimidos y sin comprimir `0xFFFF`).
   - Audio **XAudio2** a 48 kHz (`src/uwp/Audio.h/.cpp`) con ring buffer de 4 bloques y carga automática de `Assets/game.z80`.
+- **Fase 3 implementada (mando Xbox + `game.json` + overlay)**:
+  - Lectura de mando Xbox (`Windows.Gaming.Input`) + teclado físico en PC + `autoStart` (`src/uwp/Input.h/.cpp`).
+  - Configuración por juego en `Assets/game.json` (`src/uwp/Config.h/.cpp` con `Windows.Data.Json`).
+  - Overlay mínimo de pausa al pulsar `Menu` / `Esc` (`src/uwp/Overlay.h/.cpp`: Continuar, Reiniciar snapshot, Scanlines On/Off).
 
 ---
 
@@ -67,3 +71,4 @@ El motor UWP (emulador + vídeo DirectX 11 + audio XAudio2 + entrada de mando Xb
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): Diseño técnico detallado, elección del núcleo emulador, estructura de carpetas, formato de inyección y pipeline de GitHub Actions.
 - [AGENTS.md](AGENTS.md): Contexto, reglas de desarrollo y hoja de ruta paso a paso para continuar el trabajo con agentes en VS Code.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Licencias y avisos de librerías de terceros (`floooh/chips` y `Microsoft.Windows.CppWinRT`).
