@@ -21,9 +21,15 @@ import struct
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+
+DEFAULT_TEMPLATE_URL = (
+    "https://github.com/rtorralba/zx-uwp/releases/download/"
+    "template-latest/zx-uwp-template-x64.zip"
+)
 
 
 DEFAULT_CONTROLS = {
@@ -82,6 +88,15 @@ def find_sdk_tool(exe_name: str) -> Path | None:
         if candidates:
             return candidates[0]
     return None
+
+
+def download_template(url: str, dest_zip: Path) -> None:
+    print(f"Downloading template from {url} ...")
+    dest_zip.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "zx-uwp-injector"})
+    with urllib.request.urlopen(req) as resp, open(dest_zip, "wb") as out:
+        shutil.copyfileobj(resp, out)
+    print(f"Downloaded template: {dest_zip} ({dest_zip.stat().st_size} bytes)")
 
 
 def prepare_template(template_src: Path, staging_dir: Path) -> None:
@@ -180,7 +195,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Inject a ZX Spectrum .z80 game into a precompiled ZX-UWP template and build an .msix."
     )
-    parser.add_argument("--template", required=True, type=Path, help="Path to zx-uwp-template-x64 folder or .zip")
+    parser.add_argument(
+        "--template",
+        default=Path("zx-uwp-template-x64.zip"),
+        type=Path,
+        help="Path to zx-uwp-template-x64 folder or .zip (auto-downloaded if missing)",
+    )
+    parser.add_argument(
+        "--template-url",
+        default=DEFAULT_TEMPLATE_URL,
+        help="URL to download zx-uwp-template-x64.zip if --template is missing",
+    )
+    parser.add_argument(
+        "--update-template",
+        action="store_true",
+        help="Force re-downloading the latest precompiled template zip",
+    )
     parser.add_argument("--game", required=True, type=Path, help="Path to the .z80 snapshot file")
     parser.add_argument("--title", required=True, help="Display title of the game (e.g. 'Chernobyl')")
     parser.add_argument("--output", required=True, type=Path, help="Output .msix file path")
@@ -204,6 +234,21 @@ def main() -> int:
     if not args.game.is_file():
         print(f"ERROR: Game file not found: {args.game}", file=sys.stderr)
         return 1
+
+    if args.update_template or not args.template.exists():
+        if args.template.suffix.lower() != ".zip":
+            print(f"ERROR: Template directory not found: {args.template}", file=sys.stderr)
+            return 1
+        try:
+            download_template(args.template_url, args.template)
+        except Exception as exc:
+            print(
+                f"ERROR: Could not download template automatically ({exc}).\n"
+                "Download zx-uwp-template-x64.zip manually from GitHub Actions or wait for "
+                "the 'template-latest' release to be published.",
+                file=sys.stderr,
+            )
+            return 1
 
     model = detect_z80_model(args.game) if args.model == "auto" else args.model
     package_name = args.package_name or sanitize_package_name(args.title)

@@ -10,6 +10,8 @@ on:
 jobs:
   build-uwp-x64:
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -96,3 +98,19 @@ jobs:
           name: zx-uwp-template-x64
           path: build/template-x64/**/*
           if-no-files-found: error
+
+      - name: Publish rolling template-latest GitHub Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path build\template-x64\* -DestinationPath build\zx-uwp-template-x64.zip -Force
+          gh release view template-latest *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload template-latest build\zx-uwp-template-x64.zip --clobber
+          } else {
+            gh release create template-latest build\zx-uwp-template-x64.zip `
+              --title "ZX-UWP Precompiled Template (x64)" `
+              --notes "Latest precompiled UWP x64 template layout for tools/inject_game.py."
+          }
