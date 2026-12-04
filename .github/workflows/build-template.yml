@@ -18,7 +18,7 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Detect installed Windows 10 SDK
+      - name: Detect installed Windows 10 SDK and UWP Toolset
         shell: pwsh
         run: |
           $sdkRoot = "C:\Program Files (x86)\Windows Kits\10\Include"
@@ -32,6 +32,18 @@ jobs:
           Write-Host "Using Windows SDK: $latestSdk"
           "WIN_SDK_VERSION=$latestSdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $toolsetDirs = Get-ChildItem -Path "$vsPath\MSBuild\Microsoft\VC\*\Application Type\Windows Store\10.0\Platforms\x64\PlatformToolsets" -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending
+          Write-Host "Available UWP x64 PlatformToolsets: $($toolsetDirs.Name -join ', ')"
+          $uwpToolset = $toolsetDirs | Select-Object -First 1 -ExpandProperty Name
+          if (-not $uwpToolset) {
+            $uwpToolset = "v145"
+          }
+          Write-Host "Using UWP PlatformToolset: $uwpToolset"
+          "UWP_TOOLSET=$uwpToolset" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Restore NuGet packages (C++/WinRT)
         shell: pwsh
         run: |
@@ -39,6 +51,7 @@ jobs:
             /t:Restore `
             /p:Configuration=Release `
             /p:Platform=x64 `
+            /p:PlatformToolset=$env:UWP_TOOLSET `
             /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION
 
       - name: Build UWP x64 and generate MSIX
@@ -47,6 +60,7 @@ jobs:
           msbuild src\uwp\ZxUwp.sln `
             /p:Configuration=Release `
             /p:Platform=x64 `
+            /p:PlatformToolset=$env:UWP_TOOLSET `
             /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION `
             /p:UapAppxPackageBuildMode=SideloadOnly `
             /p:AppxBundle=Never `
