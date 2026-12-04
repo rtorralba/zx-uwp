@@ -67,13 +67,21 @@ jobs:
             /p:GenerateAppxPackageOnBuild=true `
             /p:AppxPackageSigningEnabled=false
 
-      - name: Inspect build outputs
+      - name: Unpack MSIX into reusable template layout
         shell: pwsh
         run: |
-          Write-Host "=== AppPackages ==="
-          Get-ChildItem -Path src\uwp\AppPackages -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
-          Write-Host "=== AppX Layout ==="
-          Get-ChildItem -Path src\uwp\bin\x64\Release\AppX -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
+          $msix = Get-ChildItem -Path src\uwp\AppPackages -Recurse -Include *.msix,*.appx | Select-Object -First 1
+          if (-not $msix) {
+            throw "No .msix/.appx package found under src\uwp\AppPackages"
+          }
+          Write-Host "Found package: $($msix.FullName) ($($msix.Length) bytes)"
+          $makeAppx = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WIN_SDK_VERSION\x64\MakeAppx.exe"
+          & $makeAppx unpack /o /p $msix.FullName /d build\template-x64
+          if ($LASTEXITCODE -ne 0) {
+            throw "MakeAppx unpack failed with exit code $LASTEXITCODE"
+          }
+          Write-Host "=== Template Layout ==="
+          Get-ChildItem -Path build\template-x64 -Recurse | Select-Object FullName, Length
 
       - name: Upload MSIX package artifact
         uses: actions/upload-artifact@v4
@@ -82,9 +90,9 @@ jobs:
           path: src/uwp/AppPackages/**/*
           if-no-files-found: error
 
-      - name: Upload precompiled template layout (AppX)
+      - name: Upload precompiled template layout
         uses: actions/upload-artifact@v4
         with:
           name: zx-uwp-template-x64
-          path: src/uwp/bin/x64/Release/AppX/**/*
+          path: build/template-x64/**/*
           if-no-files-found: error
