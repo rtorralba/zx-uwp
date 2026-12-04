@@ -2,6 +2,8 @@
 #include "Emulator.h"
 #include "MinimalRom.h"
 
+#pragma warning(push)
+#pragma warning(disable: 4201 4324)
 #include "../third_party/chips/chips/chips_common.h"
 #include "../third_party/chips/chips/z80.h"
 #include "../third_party/chips/chips/beeper.h"
@@ -10,6 +12,7 @@
 #include "../third_party/chips/chips/mem.h"
 #include "../third_party/chips/chips/clk.h"
 #include "../third_party/chips/systems/zx.h"
+#pragma warning(pop)
 
 extern "C"
 {
