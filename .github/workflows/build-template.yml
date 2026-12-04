@@ -34,7 +34,7 @@ jobs:
 
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vswhere -latest -products * -property installationPath
-          $toolsetDirs = Get-ChildItem -Path "$vsPath\MSBuild\Microsoft\VC\*\Application Type\Windows Store\10.0\Platforms\x64\PlatformToolsets" -Directory -ErrorAction SilentlyContinue |
+          $toolsetDirs = Get-ChildItem -Path "$vsPath\MSBuild\Microsoft\VC\*\Application Type\Windows Store\10.0\Platforms\x64\PlatformToolsets\*" -Directory -ErrorAction SilentlyContinue |
             Sort-Object Name -Descending
           Write-Host "Available UWP x64 PlatformToolsets: $($toolsetDirs.Name -join ', ')"
           $uwpToolset = $toolsetDirs | Select-Object -First 1 -ExpandProperty Name
