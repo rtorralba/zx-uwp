@@ -1,0 +1,76 @@
+name: Build ZX-UWP Template (x64)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-uwp-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Detect installed Windows 10 SDK
+        shell: pwsh
+        run: |
+          $sdkRoot = "C:\Program Files (x86)\Windows Kits\10\Include"
+          $latestSdk = Get-ChildItem -Path $sdkRoot -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1 -ExpandProperty Name
+          if (-not $latestSdk) {
+            throw "No Windows 10 SDK found in $sdkRoot"
+          }
+          Write-Host "Using Windows SDK: $latestSdk"
+          "WIN_SDK_VERSION=$latestSdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Restore NuGet packages (C++/WinRT)
+        shell: pwsh
+        run: |
+          msbuild src\uwp\ZxUwp.sln `
+            /t:Restore `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION
+
+      - name: Build UWP x64 and generate MSIX
+        shell: pwsh
+        run: |
+          msbuild src\uwp\ZxUwp.sln `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxBundle=Never `
+            /p:GenerateAppxPackageOnBuild=true `
+            /p:AppxPackageSigningEnabled=false
+
+      - name: Inspect build outputs
+        shell: pwsh
+        run: |
+          Write-Host "=== AppPackages ==="
+          Get-ChildItem -Path src\uwp\AppPackages -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
+          Write-Host "=== AppX Layout ==="
+          Get-ChildItem -Path src\uwp\bin\x64\Release\AppX -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length
+
+      - name: Upload MSIX package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx-uwp-msix-x64
+          path: src/uwp/AppPackages/**/*
+          if-no-files-found: error
+
+      - name: Upload precompiled template layout (AppX)
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx-uwp-template-x64
+          path: src/uwp/bin/x64/Release/AppX/**/*
+          if-no-files-found: error

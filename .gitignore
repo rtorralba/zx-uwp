@@ -1,0 +1,34 @@
+# Build outputs
+**/bin/
+**/obj/
+**/x64/
+**/Debug/
+**/Release/
+**/AppPackages/
+**/BundleArtifacts/
+**/Generated Files/
+**/packages/
+*.msix
+*.msixbundle
+*.appx
+*.appxsym
+*.cer
+*.pfx
+
+# Visual Studio / IDE
+.vs/
+*.user
+*.suo
+*.db
+*.opendb
+*.VC.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local build/temp output
+build/
+dist/
+tmp/

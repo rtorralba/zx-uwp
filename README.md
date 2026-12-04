@@ -1,0 +1,66 @@
+# ZX-UWP — Lanzador UWP de ZX Spectrum para Xbox Series S/X
+
+**ZX-UWP** es un emulador/lanzador minimalista **UWP (x64)** pensado para empaquetar un único juego de **ZX Spectrum (48K / 128K)** —especialmente juegos creados con **ZX Game Maker**— en un paquete `.msix` / `.appx` listo para ejecutar en **Xbox Series S/X** (y Windows 10/11) con soporte nativo para el mando de Xbox.
+
+---
+
+## Idea Principal (Sin Visual Studio en local)
+
+El motor UWP (emulador + vídeo DirectX 11 + audio XAudio2 + entrada de mando Xbox) es **siempre el mismo** independientemente del juego.
+
+1. **Compilación única en la nube (GitHub Actions)**:
+   - Un workflow en `windows-latest` compila el binario UWP x64 una sola vez usando las herramientas de Visual Studio / Windows SDK ya incluidas en GitHub Actions.
+   - Genera una **plantilla precompilada** (`template/`).
+2. **Inyección de juego en local (sin Visual Studio)**:
+   - Para cada juego nuevo, un script en Python inyecta el archivo `.tap` (o snapshot `.z80` / `.sna`), los iconos/portada y los metadatos (`AppxManifest.xml` y `Assets/game.json`).
+   - Reempaqueta el `.msix` resultante en segundos usando herramientas ligeras de CLI (`MakeAppx` / `makemsix`) o mediante otro workflow de GitHub Actions.
+
+---
+
+## Características Objetivo
+
+- **Modelos soportados**: ZX Spectrum **48K** y **128K** (incluyendo chip de sonido **AY-3-8912**).
+- **Arranque directo del juego**:
+  - Carga automática del archivo `Assets/game.tap` con **carga instantánea de cinta (flash load / tape traps)** o carga directa de snapshot `Assets/game.z80` / `Assets/game.sna`.
+  - Sin selector de ROMs ni menús de emulador visibles para el usuario final: arranca la app y aparece directamente el juego.
+- **Mando de Xbox preconfigurado (`Windows.Gaming.Input`)**:
+  - Cruceta / Stick izquierdo → **Kempston Joystick** (Arriba, Abajo, Izquierda, Derecha).
+  - Botón `A` (y opcionalmente `X` / `RT`) → **Disparo Kempston**.
+  - Botón `Menu` (`Start`) → Menú rápido opcional (Reiniciar juego, relación de aspecto / filtro CRT, salir) o tecla configurable.
+  - Compatible por defecto con el menú de **ZX Game Maker**, donde pulsar Disparo Kempston selecciona automáticamente el control Kempston e inicia la partida.
+- **Vídeo y Audio**:
+  - Renderizado DirectX 11 a 50 Hz (sincronizado con PAL) con escalado entero *pixel-perfect* y opción de scanlines suaves.
+  - Audio de baja latencia con **XAudio2** (beeper 48K + AY-3-8912 128K).
+
+---
+
+## Instalación y Distribución: Dev Mode vs Microsoft Store
+
+### 1. Xbox Developer Mode (Dev Mode) — Pruebas y uso inmediato
+- Permite instalar cualquier `.msix` x64 autofirmado directamente desde el navegador del PC mediante el **Xbox Device Portal**.
+- No requiere certificación de Microsoft.
+- Ideal para desarrollo, pruebas y distribución en comunidad Dev Mode.
+
+### 2. Publicación en Microsoft Store (Xbox Retail)
+> [!IMPORTANT]
+> Publicar en la tienda pública de Xbox es más estricto que instalar en Dev Mode. Ten en cuenta estas condiciones al diseñar la app:
+- **Sin carga arbitraria de ROMs**: Microsoft rechaza emuladores genéricos en la Store. Al ser un paquete cerrado con **un único juego propio** embebido y sin selector de archivos externo, encaja como un juego autocontenido.
+- **Programa Xbox Creators / ID@Xbox**: Para publicar en Xbox Retail se requiere cuenta de desarrollador en Microsoft Partner Center y cumplir los requisitos de certificación (WACK — *Windows App Certification Kit*, política de privacidad, clasificación por edades IARC, y en su caso integración requerida por el programa).
+- **Licencia de ROMs de Sinclair**: Las ROMs originales del ZX Spectrum (48K/128K) tienen derechos de autor (Amstrad/Sky). Para publicación comercial en Store, conviene valorar usar **OpenSE BASIC** o una ROM libre/licenciada, o verificar si el juego de ZX Game Maker depende de rutinas de la ROM Sinclair (como el cargador de cinta o la fuente de caracteres).
+- **Licencia del núcleo emulador**: Si se usa `fuse-libretro` (GPLv2), la distribución pública exige cumplir la licencia GPLv2; si se usa `chips` (`zx.h`, licencia zlib/MIT), permite distribución comercial sin restricciones copyleft.
+
+---
+
+## Estado Actual
+
+- **Fase 1 completada (esqueleto UWP + CI)**:
+  - Núcleo seleccionado: **`chips/zx.h`** (licencia zlib/MIT) + cargador rápido `.tap` (`$0556` `LD-BYTES`), desacoplado tras `src/uwp/Emulator.h`.
+  - Proyecto C++/WinRT UWP x64 (`src/uwp/ZxUwp.sln`, `CoreWindow` + DirectX 11 a 50 Hz con escalado 4:3 *nearest-neighbor* y patrón visual de prueba ZX Spectrum).
+  - Workflow `.github/workflows/build-template.yml` listo para compilar en `windows-latest` y generar los artefactos `zx-uwp-msix-x64` y `zx-uwp-template-x64`.
+
+---
+
+## Documentación del Proyecto
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): Diseño técnico detallado, elección del núcleo emulador, estructura de carpetas, formato de inyección y pipeline de GitHub Actions.
+- [AGENTS.md](AGENTS.md): Contexto, reglas de desarrollo y hoja de ruta paso a paso para continuar el trabajo con agentes en VS Code.
