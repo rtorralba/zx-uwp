@@ -1,0 +1,95 @@
+name: Package ZX-UWP Game (MSIX)
+
+on:
+  workflow_dispatch:
+    inputs:
+      game_file:
+        description: 'Relative path to .z80 snapshot in repo (default: game.z80)'
+        required: true
+        default: 'game.z80'
+      title:
+        description: 'Game display title'
+        required: true
+        default: 'ZX Game'
+      version:
+        description: '4-part package version'
+        required: false
+        default: '1.0.0.0'
+      scanlines:
+        description: 'Enable scanlines by default'
+        type: boolean
+        required: false
+        default: false
+      sign_dev_mode:
+        description: 'Sign with self-signed certificate for Xbox Dev Mode / Windows sideloading'
+        type: boolean
+        required: false
+        default: true
+
+jobs:
+  package-game:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Detect installed Windows 10 SDK and UWP Toolset
+        shell: pwsh
+        run: |
+          $sdkRoot = "C:\Program Files (x86)\Windows Kits\10\Include"
+          $latestSdk = Get-ChildItem -Path $sdkRoot -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.0$' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1 -ExpandProperty Name
+          "WIN_SDK_VERSION=$latestSdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $uwpToolset = Get-ChildItem -Path "$vsPath\MSBuild\Microsoft\VC\*\Application Type\Windows Store\10.0\Platforms\x64\PlatformToolsets\*" -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            Select-Object -First 1 -ExpandProperty Name
+          if (-not $uwpToolset) { $uwpToolset = "v145" }
+          "UWP_TOOLSET=$uwpToolset" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Restore and build template
+        shell: pwsh
+        run: |
+          msbuild src\uwp\ZxUwp.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$env:UWP_TOOLSET /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION
+          msbuild src\uwp\ZxUwp.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=$env:UWP_TOOLSET /p:WindowsTargetPlatformVersion=$env:WIN_SDK_VERSION /p:UapAppxPackageBuildMode=SideloadOnly /p:AppxBundle=Never /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=false
+
+      - name: Unpack base template
+        shell: pwsh
+        run: |
+          $msix = Get-ChildItem -Path src\uwp\AppPackages -Recurse -Include *.msix,*.appx | Select-Object -First 1
+          $makeAppx = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WIN_SDK_VERSION\x64\MakeAppx.exe"
+          & $makeAppx unpack /o /p $msix.FullName /d build\template-x64
+
+      - name: Inject game and pack final MSIX
+        shell: pwsh
+        run: |
+          $safeName = ('${{ inputs.title }}' -replace '[^A-Za-z0-9._-]', '_')
+          $outMsix = "dist\$safeName.msix"
+          $pyArgs = @(
+            'tools\inject_game.py',
+            '--template', 'build\template-x64',
+            '--game', '${{ inputs.game_file }}',
+            '--title', '${{ inputs.title }}',
+            '--version', '${{ inputs.version }}',
+            '--output', $outMsix
+          )
+          if ('${{ inputs.scanlines }}' -eq 'true') { $pyArgs += '--scanlines' }
+          if ('${{ inputs.sign_dev_mode }}' -eq 'true') { $pyArgs += '--create-dev-cert' }
+          python @pyArgs
+
+      - name: Upload packaged game MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: zx-uwp-game-msix
+          path: |
+            dist/*.msix
+            dist/*.cer
+          if-no-files-found: error

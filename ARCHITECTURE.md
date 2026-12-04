@@ -113,7 +113,7 @@ zx-uwp/
 ├── .github/
 │   └── workflows/
 │       ├── build-template.yml      # Compila el runner UWP x64 en windows-latest y sube .msix + plantilla AppX
-│       └── package-game.yml        # (Fase 4) Inyecta un .tap y genera el .msix en la nube
+│       └── package-game.yml        # Workflow manual (workflow_dispatch): inyecta un .z80 y genera .msix firmado
 ├── src/
 │   ├── uwp/                        # Proyecto C++/WinRT UWP x64 (sin XAML, CoreWindow puro)
 │   │   ├── ZxUwp.sln
@@ -133,7 +133,7 @@ zx-uwp/
 │   │   └── Assets/                 # Iconos base UWP (+ game.z80 y game.json inyectados por juego)
 │   └── third_party/chips/          # Cabeceras single-header de floooh/chips (licencia zlib)
 └── tools/
-    └── inject_game.py              # (Fase 4) Script Python: toma plantilla + .tap + iconos -> genera .msix
+    └── inject_game.py              # Script Python (stdlib): toma plantilla + .z80 + iconos -> genera y firma .msix
 ```
 
 ---

@@ -64,6 +64,9 @@ El motor UWP (emulador + vídeo DirectX 11 + audio XAudio2 + entrada de mando Xb
   - Lectura de mando Xbox (`Windows.Gaming.Input`) + teclado físico en PC + `autoStart` (`src/uwp/Input.h/.cpp`).
   - Configuración por juego en `Assets/game.json` (`src/uwp/Config.h/.cpp` con `Windows.Data.Json`).
   - Overlay mínimo de pausa al pulsar `Menu` / `Esc` (`src/uwp/Overlay.h/.cpp`: Continuar, Reiniciar snapshot, Scanlines On/Off).
+- **Fase 4 implementada (inyección y empaquetado de juegos)**:
+  - Script Python sin dependencias externas [`tools/inject_game.py`](tools/inject_game.py) para inyectar `.z80`, `game.json`, iconos y ROMs opcionales en la plantilla, actualizar `AppxManifest.xml`, empaquetar `.msix` y firmar con certificado Dev Mode.
+  - Workflow manual [`.github/workflows/package-game.yml`](.github/workflows/package-game.yml) para generar el `.msix` firmado + `.cer` de cualquier juego directamente en GitHub Actions.
 
 ---
 
