@@ -145,31 +145,30 @@ namespace zx
     {
         ButtonSnapshot s{};
         auto pads = Gamepad::Gamepads();
-        if (pads.Size() == 0)
+        const uint32_t count = pads.Size();
+        for (uint32_t i = 0; i < count; ++i)
         {
-            return s;
+            const GamepadReading r = pads.GetAt(i).GetCurrentReading();
+            const auto has = [&](GamepadButtons btn) -> bool
+            {
+                return (r.Buttons & btn) != GamepadButtons::None;
+            };
+
+            s.up    = s.up    || has(GamepadButtons::DPadUp)    || (r.LeftThumbstickY >  kStickDeadzone);
+            s.down  = s.down  || has(GamepadButtons::DPadDown)  || (r.LeftThumbstickY < -kStickDeadzone);
+            s.left  = s.left  || has(GamepadButtons::DPadLeft)  || (r.LeftThumbstickX < -kStickDeadzone);
+            s.right = s.right || has(GamepadButtons::DPadRight) || (r.LeftThumbstickX >  kStickDeadzone);
+
+            s.a    = s.a    || has(GamepadButtons::A);
+            s.b    = s.b    || has(GamepadButtons::B);
+            s.x    = s.x    || has(GamepadButtons::X);
+            s.y    = s.y    || has(GamepadButtons::Y);
+            s.view = s.view || has(GamepadButtons::View);
+            s.menu = s.menu || has(GamepadButtons::Menu);
+            s.lb   = s.lb   || has(GamepadButtons::LeftShoulder);
+            s.rb   = s.rb   || has(GamepadButtons::RightShoulder);
+            s.rt   = s.rt   || (r.RightTrigger > kTriggerThreshold);
         }
-
-        const GamepadReading r = pads.GetAt(0).GetCurrentReading();
-        const auto has = [&](GamepadButtons btn) -> bool
-        {
-            return (r.Buttons & btn) != GamepadButtons::None;
-        };
-
-        s.up    = has(GamepadButtons::DPadUp)    || (r.LeftThumbstickY >  kStickDeadzone);
-        s.down  = has(GamepadButtons::DPadDown)  || (r.LeftThumbstickY < -kStickDeadzone);
-        s.left  = has(GamepadButtons::DPadLeft)  || (r.LeftThumbstickX < -kStickDeadzone);
-        s.right = has(GamepadButtons::DPadRight) || (r.LeftThumbstickX >  kStickDeadzone);
-
-        s.a    = has(GamepadButtons::A);
-        s.b    = has(GamepadButtons::B);
-        s.x    = has(GamepadButtons::X);
-        s.y    = has(GamepadButtons::Y);
-        s.view = has(GamepadButtons::View);
-        s.menu = has(GamepadButtons::Menu);
-        s.lb   = has(GamepadButtons::LeftShoulder);
-        s.rb   = has(GamepadButtons::RightShoulder);
-        s.rt   = (r.RightTrigger > kTriggerThreshold);
 
         return s;
     }

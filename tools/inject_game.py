@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
-import xml.etree.ElementTree as ET
+import xml.dom.minidom as minidom
 import zipfile
 from pathlib import Path
 
@@ -37,8 +37,10 @@ DEFAULT_CONTROLS = {
     "a": "KEMPSTON_FIRE",
     "b": "KEY_DOWN",
     "x": "KEMPSTON_FIRE",
-    "y": "KEY_SPACE",
-    "view": "KEY_2",
+    "y": "KEY_2",
+    "view": "KEY_ENTER",
+    "lb": "KEY_1",
+    "rb": "KEY_3",
     "menu": "OVERLAY",
 }
 
@@ -140,37 +142,26 @@ def update_manifest(
     display_name: str,
     description: str,
 ) -> None:
-    ns_main = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"
-    ns_uap = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    # xml.dom.minidom preserves all xmlns:* declarations (including unused prefixes
+    # referenced by IgnorableNamespaces) verbatim.
+    doc = minidom.parse(str(manifest_path))
 
-    # Preserve every xmlns:* prefix declared in the original manifest (e.g. build, uap, mp)
-    for _, (prefix, uri) in ET.iterparse(manifest_path, events=("start-ns",)):
-        ET.register_namespace(prefix, uri)
+    for identity in doc.getElementsByTagName("Identity"):
+        identity.setAttribute("Name", package_name)
+        identity.setAttribute("Publisher", publisher)
+        identity.setAttribute("Version", version)
 
-    tree = ET.parse(manifest_path)
-    root = tree.getroot()
+    for props in doc.getElementsByTagName("Properties"):
+        for dn in props.getElementsByTagName("DisplayName"):
+            while dn.firstChild:
+                dn.removeChild(dn.firstChild)
+            dn.appendChild(doc.createTextNode(display_name))
 
-    identity = root.find(f"{{{ns_main}}}Identity")
-    if identity is not None:
-        identity.set("Name", package_name)
-        identity.set("Publisher", publisher)
-        identity.set("Version", version)
+    for ve in doc.getElementsByTagName("uap:VisualElements"):
+        ve.setAttribute("DisplayName", display_name)
+        ve.setAttribute("Description", description)
 
-    props = root.find(f"{{{ns_main}}}Properties")
-    if props is not None:
-        dn = props.find(f"{{{ns_main}}}DisplayName")
-        if dn is not None:
-            dn.text = display_name
-
-    apps = root.find(f"{{{ns_main}}}Applications")
-    if apps is not None:
-        for app in apps.findall(f"{{{ns_main}}}Application"):
-            ve = app.find(f"{{{ns_uap}}}VisualElements")
-            if ve is not None:
-                ve.set("DisplayName", display_name)
-                ve.set("Description", description)
-
-    tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+    manifest_path.write_bytes(doc.toxml(encoding="utf-8"))
 
 
 def run_cmd(cmd: list[str]) -> None:
@@ -221,6 +212,8 @@ def main() -> int:
     parser.add_argument("--version", default="1.0.0.0", help="4-part Appx version (default: 1.0.0.0)")
     parser.add_argument("--model", choices=("auto", "48k", "128k"), default="auto", help="ZX model (default: auto)")
     parser.add_argument("--scanlines", action="store_true", help="Enable scanlines by default")
+    parser.add_argument("--auto-start-key", default="", help="Optional key to auto-press on launch (e.g. '2')")
+    parser.add_argument("--auto-start-delay", type=int, default=60, help="Frames to wait before auto-start key (default: 60)")
     parser.add_argument("--config", type=Path, help="Optional custom game.json to copy instead of generating one")
     parser.add_argument("--icon-dir", type=Path, help="Optional directory with custom UWP PNG icons")
     parser.add_argument("--rom48", type=Path, help="Optional external 16 KB 48K ROM for Dev Mode")
@@ -280,9 +273,9 @@ def main() -> int:
                 "file": "Assets/game.z80",
                 "scanlines": bool(args.scanlines),
                 "autoStart": {
-                    "enabled": False,
-                    "delayFrames": 150,
-                    "pressKey": "2",
+                    "enabled": bool(args.auto_start_key),
+                    "delayFrames": args.auto_start_delay,
+                    "pressKey": args.auto_start_key or "2",
                 },
                 "controls": DEFAULT_CONTROLS,
             }

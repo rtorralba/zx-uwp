@@ -45,11 +45,11 @@ namespace zx
         ControlAction a{ ActionType::KempstonFire, 0 };
         ControlAction b{ ActionType::Key, 0x0A };          // KEY_DOWN
         ControlAction x{ ActionType::KempstonFire, 0 };
-        ControlAction y{ ActionType::Key, ' ' };           // KEY_SPACE
-        ControlAction view{ ActionType::Key, '2' };        // KEY_2
+        ControlAction y{ ActionType::Key, '2' };           // KEY_2
+        ControlAction view{ ActionType::Key, 0x0D };       // KEY_ENTER
         ControlAction menu{ ActionType::Overlay, 0 };      // OVERLAY
-        ControlAction lb{ ActionType::None, 0 };
-        ControlAction rb{ ActionType::None, 0 };
+        ControlAction lb{ ActionType::Key, '1' };          // KEY_1
+        ControlAction rb{ ActionType::Key, '3' };          // KEY_3
     };
 
     struct GameConfig

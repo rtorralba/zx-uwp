@@ -47,6 +47,15 @@ namespace zx
         rom[0x0066] = 0xED;
         rom[0x0067] = 0x45;
 
+        // 0x229B: BORDER (A = border color 0..7) -> OUT (0xFE), A; RET
+        rom[0x229B] = 0xD3;
+        rom[0x229C] = 0xFE;
+        rom[0x229D] = 0xC9;
+
+        // Safe RET stubs for common optional ROM display calls
+        rom[0x0B38] = 0xC9;
+        rom[0x0DFE] = 0xC9;
+
         // 0x3D00..0x3FFF: Compact 8x8 glyphs for digits, uppercase A-Z, and basic punctuation
         auto setGlyph = [&](char ch, const uint8_t rows[8])
         {
