@@ -51,3 +51,13 @@ python tools\inject_game.py --pfx dist\Chernobyl.pfx --pfx-password zxuwp-dev
 - **Compilar el motor UWP**: GitHub Actions (`windows-latest`), sin Visual Studio en local.
 - **Empaquetar juegos en local**: Python 3 + Windows SDK (`winget install Microsoft.WindowsSDK.10.0.22621`, solo para `MakeAppx.exe` y `SignTool.exe`).
 - **Probar en consola**: Xbox Series S/X con **Modo Desarrollador (Dev Mode)**.
+
+---
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia **GNU Affero General Public License v3.0 (AGPL-3.0)** con requisito de preservación de atribución (Sección 7b):
+
+- Consulta [`LICENSE`](LICENSE) para el texto completo de la AGPL-3.0.
+- Consulta [`NOTICE`](NOTICE) para el aviso de autoría y atribución obligatoria.
+- Consulta [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) para las licencias de componentes de terceros (`floooh/chips` zlib y `Microsoft.Windows.CppWinRT` MIT).

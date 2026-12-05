@@ -1,0 +1,18 @@
+ZX-UWP — Lanzador UWP de ZX Spectrum para Xbox Series S/X
+Copyright (c) 2026 Raül Torralba Adsuara (https://github.com/rtorralba/zx-uwp)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version (see LICENSE).
+
+Attribution Requirement (AGPL-3.0 Section 7(b)):
+Any redistribution, modified version, or derived work must preserve this
+copyright notice, attribution to the original author (Raül Torralba Adsuara),
+and a clear reference to the original repository
+(https://github.com/rtorralba/zx-uwp) in its documentation and/or accompanying
+legal notices.
+
+Third-Party Components:
+See THIRD_PARTY_NOTICES.md for license notices of third-party components
+(floooh/chips under zlib/libpng license, Microsoft.Windows.CppWinRT under MIT).
