@@ -60,6 +60,13 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
         // Disable Xbox TV safe-area overscan margins so the app fills 100% of the screen.
         ApplicationView::GetForCurrentView().SetDesiredBoundsMode(ApplicationViewBoundsMode::UseCoreWindow);
 
+        // Prevent Xbox 'B' button (BackRequested) from exiting/suspending the game.
+        SystemNavigationManager::GetForCurrentView().BackRequested(
+            [](IInspectable const&, BackRequestedEventArgs const& args)
+            {
+                args.Handled(true);
+            });
+
         m_dpi = DisplayInformation::GetForCurrentView().LogicalDpi();
         const Rect bounds = window.Bounds();
         const uint32_t width = DipsToPixels(bounds.Width, m_dpi);
