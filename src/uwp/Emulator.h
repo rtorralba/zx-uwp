@@ -83,6 +83,7 @@ namespace zx
         uint64_t m_frameCount = 0;
         bool m_hasLoadedProgram = false;
         bool m_showBorder = true;
+        bool m_usingCustomRoms = false;
 
         std::array<uint8_t, 0x4000> m_rom48{};
         std::array<uint8_t, 0x4000> m_rom128_0{};

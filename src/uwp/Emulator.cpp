@@ -18,6 +18,8 @@ extern "C"
 {
     bool zx_uwp_z80_is_128k(const uint8_t* data, size_t size);
     bool zx_uwp_load_z80(zx_t* sys, const uint8_t* data, size_t size);
+    uint32_t zx_uwp_exec(zx_t* sys, uint32_t micro_seconds, bool minimal_rom_traps);
+    void zx_uwp_reset_traps(void);
 }
 
 namespace zx
@@ -95,14 +97,17 @@ namespace zx
         if (rom48 && rom48Size == 0x4000)
         {
             std::memcpy(m_rom48.data(), rom48, 0x4000);
+            m_usingCustomRoms = true;
         }
         if (rom128_0 && rom128_0Size == 0x4000)
         {
             std::memcpy(m_rom128_0.data(), rom128_0, 0x4000);
+            m_usingCustomRoms = true;
         }
         if (rom128_1 && rom128_1Size == 0x4000)
         {
             std::memcpy(m_rom128_1.data(), rom128_1, 0x4000);
+            m_usingCustomRoms = true;
         }
     }
 
@@ -168,6 +173,7 @@ namespace zx
             Initialize(targetModel);
         }
 
+        zx_uwp_reset_traps();
         const bool ok = zx_uwp_load_z80(&m_impl->sys, data, size);
         m_hasLoadedProgram = ok;
         return ok;
@@ -244,7 +250,7 @@ namespace zx
         if (m_impl && m_impl->initialized)
         {
             // Execute 1 PAL frame (20,000 us = 50 Hz)
-            zx_exec(&m_impl->sys, 20000);
+            zx_uwp_exec(&m_impl->sys, 20000, !m_usingCustomRoms);
             ConvertChipsFramebuffer();
         }
         ++m_frameCount;
