@@ -446,6 +446,10 @@ static uint64_t _zx_tick(zx_t* sys, uint64_t pins) {
             mem_wr(&sys->mem, addr, Z80_GET_DATA(pins));
         }
     }
+    else if ((pins & (Z80_IORQ | Z80_M1)) == (Z80_IORQ | Z80_M1)) {
+        // [ZX-UWP patch] IM 2 interrupt acknowledge: ZX Spectrum floating data bus returns 0xFF
+        Z80_SET_DATA(pins, 0xFF);
+    }
     else if (pins & Z80_IORQ) {
         if ((pins & Z80_A0) == 0) {
             /* Spectrum ULA (...............0)
