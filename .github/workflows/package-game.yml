@@ -64,7 +64,12 @@ jobs:
       - name: Unpack base template
         shell: pwsh
         run: |
-          $msix = Get-ChildItem -Path src\uwp\AppPackages -Recurse -Include *.msix,*.appx | Select-Object -First 1
+          $msix = Get-ChildItem -Path src\uwp\AppPackages -Recurse -Filter "ZxUwp*.msix" |
+            Where-Object { $_.FullName -notmatch '\\Dependencies\\' } |
+            Select-Object -First 1
+          if (-not $msix) {
+            throw "No ZxUwp*.msix package found under src\uwp\AppPackages"
+          }
           $makeAppx = "C:\Program Files (x86)\Windows Kits\10\bin\$env:WIN_SDK_VERSION\x64\MakeAppx.exe"
           & $makeAppx unpack /o /p $msix.FullName /d build\template-x64
 

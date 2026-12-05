@@ -122,11 +122,14 @@ def prepare_template(template_src: Path, staging_dir: Path) -> None:
             f"AppxManifest.xml not found inside template: {template_src}"
         )
 
-    # Remove old signature / blockmap files from unpacked MSIX if present
+    # Remove old signature / blockmap / metadata files from unpacked MSIX if present
     for leftover in ("AppxBlockMap.xml", "AppxSignature.p7x", "[Content_Types].xml"):
         p = staging_dir / leftover
         if p.exists():
             p.unlink()
+    appx_meta = staging_dir / "AppxMetadata"
+    if appx_meta.exists():
+        shutil.rmtree(appx_meta, ignore_errors=True)
 
 
 def update_manifest(
@@ -139,11 +142,10 @@ def update_manifest(
 ) -> None:
     ns_main = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"
     ns_uap = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
-    ns_mp = "http://schemas.microsoft.com/appx/2014/phone/manifest"
 
-    ET.register_namespace("", ns_main)
-    ET.register_namespace("uap", ns_uap)
-    ET.register_namespace("mp", ns_mp)
+    # Preserve every xmlns:* prefix declared in the original manifest (e.g. build, uap, mp)
+    for _, (prefix, uri) in ET.iterparse(manifest_path, events=("start-ns",)):
+        ET.register_namespace(prefix, uri)
 
     tree = ET.parse(manifest_path)
     root = tree.getroot()
