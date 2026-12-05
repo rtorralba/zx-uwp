@@ -42,9 +42,9 @@ namespace zx
     struct ControlsConfig
     {
         JoystickMode mode = JoystickMode::Kempston;
-        ControlAction a{ ActionType::KempstonFire, 0 };
+        ControlAction a{ ActionType::KempstonUp, 0 };      // KEMPSTON_UP (Jump)
         ControlAction b{ ActionType::Key, 0x0A };          // KEY_DOWN
-        ControlAction x{ ActionType::KempstonFire, 0 };
+        ControlAction x{ ActionType::KempstonFire, 0 };    // KEMPSTON_FIRE
         ControlAction y{ ActionType::Key, '2' };           // KEY_2
         ControlAction view{ ActionType::Key, 0x0D };       // KEY_ENTER
         ControlAction menu{ ActionType::Overlay, 0 };      // OVERLAY
@@ -57,6 +57,8 @@ namespace zx
         std::string title = "ZX Spectrum";
         bool model128k = true;
         std::string file = "Assets/game.z80";
+        bool border = true;
+        bool bezel = true;
         bool scanlines = false;
         AutoStartConfig autoStart{};
         ControlsConfig controls{};

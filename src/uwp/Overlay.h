@@ -12,7 +12,8 @@ namespace zx
         None,
         Resume,
         Restart,
-        ToggleScanlines
+        ToggleScanlines,
+        ToggleBezel
     };
 
     class Overlay
@@ -24,6 +25,8 @@ namespace zx
         void Open() noexcept { m_open = true; m_selected = 0; }
         void Close() noexcept { m_open = false; }
 
+        void SetHasBezel(bool hasBezel) noexcept { m_hasBezel = hasBezel; }
+
         OverlayCommand HandleNav(const MenuNavEvents& nav);
 
         // Composites the pause overlay on top of srcFramebuffer (width x height RGBA8888).
@@ -31,14 +34,16 @@ namespace zx
             const uint32_t* srcFramebuffer,
             int width,
             int height,
-            bool scanlinesEnabled);
+            bool scanlinesEnabled,
+            bool bezelEnabled);
 
     private:
+        int ItemCount() const noexcept { return m_hasBezel ? 4 : 3; }
         void DrawRect(int x, int y, int w, int h, uint32_t rgba);
         void DrawText(int x, int y, const char* text, uint32_t rgba);
 
-        static constexpr int kItemCount = 3;
         bool m_open = false;
+        bool m_hasBezel = false;
         int m_selected = 0;
 
         int m_width = 0;

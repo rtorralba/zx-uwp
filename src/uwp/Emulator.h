@@ -32,6 +32,8 @@ namespace zx
     public:
         static constexpr int kFrameWidth = 320;
         static constexpr int kFrameHeight = 240;
+        static constexpr int kInnerWidth = 256;
+        static constexpr int kInnerHeight = 192;
         static constexpr int kSampleRate = 48000;
         static constexpr double kTargetFps = 50.0;
 
@@ -58,10 +60,13 @@ namespace zx
 
         void StepFrame();
 
-        // Returns a 320x240 RGBA8888 (R in low byte, A in high byte) framebuffer.
+        void SetShowBorder(bool showBorder);
+        bool ShowBorder() const noexcept { return m_showBorder; }
+
+        // Returns RGBA8888 framebuffer (320x240 with border, or 256x192 without border).
         const uint32_t* Framebuffer() const noexcept { return m_framebuffer.data(); }
-        int FrameWidth() const noexcept { return kFrameWidth; }
-        int FrameHeight() const noexcept { return kFrameHeight; }
+        int FrameWidth() const noexcept { return m_showBorder ? kFrameWidth : kInnerWidth; }
+        int FrameHeight() const noexcept { return m_showBorder ? kFrameHeight : kInnerHeight; }
 
         // Drains mono float audio samples generated since the last call into outSamples.
         void DrainAudioSamples(std::vector<float>& outSamples);
@@ -77,6 +82,7 @@ namespace zx
         InputState m_input{};
         uint64_t m_frameCount = 0;
         bool m_hasLoadedProgram = false;
+        bool m_showBorder = true;
 
         std::array<uint8_t, 0x4000> m_rom48{};
         std::array<uint8_t, 0x4000> m_rom128_0{};

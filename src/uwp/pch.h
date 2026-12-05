@@ -4,6 +4,7 @@
 #include <d3d11_2.h>
 #include <dxgi1_3.h>
 #include <d3dcompiler.h>
+#include <wincodec.h>
 #include <xaudio2.h>
 
 #include <winrt/Windows.ApplicationModel.h>

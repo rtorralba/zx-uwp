@@ -179,6 +179,17 @@ namespace zx
         return false;
     }
 
+    void Emulator::SetShowBorder(bool showBorder)
+    {
+        if (m_showBorder != showBorder)
+        {
+            m_showBorder = showBorder;
+            m_framebuffer.assign(
+                static_cast<size_t>(FrameWidth()) * static_cast<size_t>(FrameHeight()),
+                kZxPalette[0]);
+        }
+    }
+
     void Emulator::SetJoystickMode(JoystickMode mode)
     {
         if (!m_impl || !m_impl->initialized)
@@ -250,16 +261,19 @@ namespace zx
 
     void Emulator::ConvertChipsFramebuffer()
     {
-        // chips/zx.h produces 320x256 indexed pixels inside a 512-stride buffer.
-        // Crop 8px top and bottom -> crisp 320x240 (4:3) with 24px vertical border.
-        constexpr int kCropY = (ZX_DISPLAY_HEIGHT - kFrameHeight) / 2; // 8
+        // chips/zx.h produces 320x256 indexed pixels inside a 512-stride buffer
+        // (32px left/right border, 32px top/bottom border around the 256x192 screen).
+        const int dstW = FrameWidth();
+        const int dstH = FrameHeight();
+        const int cropX = m_showBorder ? 0 : 32;
+        const int cropY = m_showBorder ? ((ZX_DISPLAY_HEIGHT - kFrameHeight) / 2) : 32;
 
         const uint8_t* srcFb = m_impl->sys.fb;
-        for (int y = 0; y < kFrameHeight; ++y)
+        for (int y = 0; y < dstH; ++y)
         {
-            const uint8_t* srcRow = srcFb + static_cast<size_t>(y + kCropY) * ZX_FRAMEBUFFER_WIDTH;
-            uint32_t* dstRow = m_framebuffer.data() + static_cast<size_t>(y) * kFrameWidth;
-            for (int x = 0; x < kFrameWidth; ++x)
+            const uint8_t* srcRow = srcFb + static_cast<size_t>(y + cropY) * ZX_FRAMEBUFFER_WIDTH + cropX;
+            uint32_t* dstRow = m_framebuffer.data() + static_cast<size_t>(y) * dstW;
+            for (int x = 0; x < dstW; ++x)
             {
                 dstRow[x] = kZxPalette[srcRow[x] & 0x0F];
             }
@@ -268,33 +282,35 @@ namespace zx
 
     void Emulator::RenderFallbackPattern()
     {
-        constexpr int kBorderX = 32;
-        constexpr int kBorderY = 24;
+        const int dstW = FrameWidth();
+        const int dstH = FrameHeight();
+        const int borderX = m_showBorder ? 32 : 0;
+        const int borderY = m_showBorder ? 24 : 0;
         constexpr int kScreenW = 256;
         constexpr int kScreenH = 192;
 
         const uint64_t phase = m_frameCount;
 
-        for (int y = 0; y < kFrameHeight; ++y)
+        for (int y = 0; y < dstH; ++y)
         {
-            uint32_t* row = m_framebuffer.data() + static_cast<size_t>(y) * static_cast<size_t>(kFrameWidth);
-            const bool inVerticalScreen = (y >= kBorderY) && (y < kBorderY + kScreenH);
+            uint32_t* row = m_framebuffer.data() + static_cast<size_t>(y) * static_cast<size_t>(dstW);
+            const bool inVerticalScreen = (y >= borderY) && (y < borderY + kScreenH);
 
             const uint32_t borderColor = (((y + static_cast<int>(phase * 2)) / 8) & 1)
                 ? kZxPalette[5]
                 : kZxPalette[6];
 
-            for (int x = 0; x < kFrameWidth; ++x)
+            for (int x = 0; x < dstW; ++x)
             {
-                const bool inHorizontalScreen = (x >= kBorderX) && (x < kBorderX + kScreenW);
+                const bool inHorizontalScreen = (x >= borderX) && (x < borderX + kScreenW);
                 if (!inVerticalScreen || !inHorizontalScreen)
                 {
                     row[x] = borderColor;
                     continue;
                 }
 
-                const int sx = x - kBorderX;
-                const int sy = y - kBorderY;
+                const int sx = x - borderX;
+                const int sy = y - borderY;
 
                 const int barIndex = (sx / 32) & 7;
                 const int brightOffset = (sy >= (kScreenH / 2)) ? 8 : 0;

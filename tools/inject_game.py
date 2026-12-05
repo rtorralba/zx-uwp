@@ -34,7 +34,7 @@ DEFAULT_TEMPLATE_URL = (
 
 DEFAULT_CONTROLS = {
     "mode": "kempston",
-    "a": "KEMPSTON_FIRE",
+    "a": "KEMPSTON_UP",
     "b": "KEY_DOWN",
     "x": "KEMPSTON_FIRE",
     "y": "KEY_2",
@@ -44,13 +44,14 @@ DEFAULT_CONTROLS = {
     "menu": "OVERLAY",
 }
 
-ICON_NAMES = (
-    "Square44x44Logo.png",
-    "Square150x150Logo.png",
-    "Wide310x150Logo.png",
-    "SplashScreen.png",
-    "StoreLogo.png",
+ICON_SPECS = (
+    ("Square44x44Logo.png", 44, 44),
+    ("Square150x150Logo.png", 150, 150),
+    ("Wide310x150Logo.png", 310, 150),
+    ("SplashScreen.png", 620, 300),
+    ("StoreLogo.png", 50, 50),
 )
+ICON_NAMES = tuple(name for name, _, _ in ICON_SPECS)
 
 
 def sanitize_package_name(title: str) -> str:
@@ -171,6 +172,38 @@ def run_cmd(cmd: list[str]) -> None:
         raise RuntimeError(f"Command failed with exit code {res.returncode}: {cmd[0]}")
 
 
+def generate_uwp_icons_from_source(src_icon: Path, assets_dir: Path) -> None:
+    """Resizes a single source PNG into all 5 UWP icon sizes (preserving aspect ratio,
+    centered on #101010 background) using Windows .NET System.Drawing (zero pip deps)."""
+    src_abs = str(src_icon.resolve()).replace("'", "''")
+    dst_abs = str(assets_dir.resolve()).replace("'", "''")
+    specs_ps = ", ".join(
+        f"@{{Name='{name}'; W={w}; H={h}}}" for name, w, h in ICON_SPECS
+    )
+    ps_script = (
+        "Add-Type -AssemblyName System.Drawing; "
+        f"$src = [System.Drawing.Image]::FromFile('{src_abs}'); "
+        f"$specs = @({specs_ps}); "
+        "foreach ($s in $specs) { "
+        "  $bmp = New-Object System.Drawing.Bitmap($s.W, $s.H); "
+        "  $g = [System.Drawing.Graphics]::FromImage($bmp); "
+        "  $g.Clear([System.Drawing.Color]::FromArgb(255, 16, 16, 16)); "
+        "  $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; "
+        "  $scale = [Math]::Min($s.W / [double]$src.Width, $s.H / [double]$src.Height); "
+        "  $dw = [int][Math]::Round($src.Width * $scale); "
+        "  $dh = [int][Math]::Round($src.Height * $scale); "
+        "  $dx = [int](($s.W - $dw) / 2); "
+        "  $dy = [int](($s.H - $dh) / 2); "
+        "  $g.DrawImage($src, $dx, $dy, $dw, $dh); "
+        f"  $outPath = Join-Path '{dst_abs}' $s.Name; "
+        "  $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png); "
+        "  $g.Dispose(); $bmp.Dispose(); "
+        "} "
+        "$src.Dispose()"
+    )
+    run_cmd(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script])
+
+
 def create_self_signed_pfx(publisher: str, pfx_path: Path, cer_path: Path, password: str) -> None:
     ps_script = (
         f"$cert = New-SelfSignedCertificate -Type Custom -Subject '{publisher}' "
@@ -204,18 +237,26 @@ def main() -> int:
         action="store_true",
         help="Force re-downloading the latest precompiled template zip",
     )
-    parser.add_argument("--game", required=True, type=Path, help="Path to the .z80 snapshot file")
-    parser.add_argument("--title", required=True, help="Display title of the game (e.g. 'Chernobyl')")
-    parser.add_argument("--output", required=True, type=Path, help="Output .msix file path")
+    parser.add_argument(
+        "--game-dir",
+        default=Path("game"),
+        type=Path,
+        help="Folder containing game.z80 (or *.z80), optional icon.png, and optional game.json (default: game)",
+    )
+    parser.add_argument("--game", type=Path, help="Explicit path to .z80 snapshot (overrides --game-dir)")
+    parser.add_argument("--title", help="Display title of the game (defaults to 'title' in game.json)")
+    parser.add_argument("--output", type=Path, help="Output .msix file path (default: dist/<Title>.msix)")
     parser.add_argument("--package-name", help="Appx Identity Name (default: auto from --title)")
     parser.add_argument("--publisher", default="CN=ZxUwpDev", help="Appx Identity Publisher (default: CN=ZxUwpDev)")
-    parser.add_argument("--version", default="1.0.0.0", help="4-part Appx version (default: 1.0.0.0)")
+    parser.add_argument("--version", help="4-part Appx version (defaults to 'version' in game.json or 1.0.0.0)")
     parser.add_argument("--model", choices=("auto", "48k", "128k"), default="auto", help="ZX model (default: auto)")
     parser.add_argument("--scanlines", action="store_true", help="Enable scanlines by default")
     parser.add_argument("--auto-start-key", default="", help="Optional key to auto-press on launch (e.g. '2')")
     parser.add_argument("--auto-start-delay", type=int, default=60, help="Frames to wait before auto-start key (default: 60)")
     parser.add_argument("--config", type=Path, help="Optional custom game.json to copy instead of generating one")
     parser.add_argument("--icon-dir", type=Path, help="Optional directory with custom UWP PNG icons")
+    parser.add_argument("--bezel", type=Path, help="Optional 16:9 PNG bezel/frame (auto-detected as game/bezel.png)")
+    parser.add_argument("--no-border", action="store_true", help="Crop outer ZX Spectrum border (256x192 inner screen)")
     parser.add_argument("--rom48", type=Path, help="Optional external 16 KB 48K ROM for Dev Mode")
     parser.add_argument("--rom128-0", type=Path, help="Optional external 16 KB 128K ROM 0 for Dev Mode")
     parser.add_argument("--rom128-1", type=Path, help="Optional external 16 KB 128K ROM 1 for Dev Mode")
@@ -226,9 +267,56 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    if not args.game.is_file():
-        print(f"ERROR: Game file not found: {args.game}", file=sys.stderr)
+    # Resolve game .z80 file (from --game or from --game-dir)
+    game_path = args.game
+    if game_path is None:
+        candidate = args.game_dir / "game.z80"
+        if candidate.is_file():
+            game_path = candidate
+        elif args.game_dir.is_dir():
+            z80s = sorted(args.game_dir.glob("*.z80"))
+            if z80s:
+                game_path = z80s[0]
+    if game_path is None or not game_path.is_file():
+        print(
+            f"ERROR: No .z80 snapshot found (checked --game and '{args.game_dir}').",
+            file=sys.stderr,
+        )
         return 1
+
+    # Auto-detect optional game.json inside --game-dir if --config not passed
+    config_path = args.config
+    if config_path is None and (args.game_dir / "game.json").is_file():
+        config_path = args.game_dir / "game.json"
+
+    # Read title / version defaults from game.json if available
+    cfg_json = {}
+    if config_path and config_path.is_file():
+        try:
+            cfg_json = json.loads(config_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"ERROR: Invalid JSON in {config_path}: {exc}", file=sys.stderr)
+            return 1
+
+    title = args.title or cfg_json.get("title") or game_path.stem
+    version = args.version or cfg_json.get("version") or "1.0.0.0"
+
+    # Default output path: dist/<SafeTitle>.msix
+    if args.output is None:
+        safe_title = re.sub(r"[^A-Za-z0-9._-]", "_", title).strip("_") or "Game"
+        args.output = Path("dist") / f"{safe_title}.msix"
+
+    # Auto-detect icon directory (--icon-dir or --game-dir)
+    icon_dir = args.icon_dir if args.icon_dir else (args.game_dir if args.game_dir.is_dir() else None)
+
+    # Auto-detect optional 16:9 bezel PNG (--bezel or bezel.png/frame.png/marco.png inside --game-dir)
+    bezel_path = args.bezel
+    if bezel_path is None and args.game_dir.is_dir():
+        for cand_name in ("bezel.png", "frame.png", "marco.png"):
+            cand = args.game_dir / cand_name
+            if cand.is_file():
+                bezel_path = cand
+                break
 
     if args.update_template or not args.template.exists():
         if args.template.suffix.lower() != ".zip":
@@ -245,8 +333,8 @@ def main() -> int:
             )
             return 1
 
-    model = detect_z80_model(args.game) if args.model == "auto" else args.model
-    package_name = args.package_name or sanitize_package_name(args.title)
+    model = detect_z80_model(game_path) if args.model == "auto" else args.model
+    package_name = args.package_name or sanitize_package_name(title)
 
     with tempfile.TemporaryDirectory(prefix="zx_uwp_inject_") as tmp:
         staging = Path(tmp) / "layout"
@@ -259,18 +347,20 @@ def main() -> int:
         assets_dir.mkdir(parents=True, exist_ok=True)
 
         # 1. Inject .z80 snapshot
-        shutil.copy2(args.game, assets_dir / "game.z80")
-        print(f"Injected snapshot: {args.game.name} -> Assets/game.z80 (model={model})")
+        shutil.copy2(game_path, assets_dir / "game.z80")
+        print(f"Injected snapshot: {game_path} -> Assets/game.z80 (model={model})")
 
         # 2. Write or copy Assets/game.json
-        if args.config:
-            shutil.copy2(args.config, assets_dir / "game.json")
-            print(f"Injected custom config: {args.config}")
+        if config_path:
+            shutil.copy2(config_path, assets_dir / "game.json")
+            print(f"Injected custom config: {config_path}")
         else:
             game_cfg = {
-                "title": args.title,
+                "title": title,
                 "model": model,
                 "file": "Assets/game.z80",
+                "border": not bool(args.no_border),
+                "bezel": bezel_path is not None,
                 "scanlines": bool(args.scanlines),
                 "autoStart": {
                     "enabled": bool(args.auto_start_key),
@@ -294,24 +384,39 @@ def main() -> int:
                 shutil.copy2(src_rom, assets_dir / dst_name)
                 print(f"Injected optional ROM: {src_rom.name} -> Assets/{dst_name}")
 
-        # 4. Optional custom icons
-        if args.icon_dir and args.icon_dir.is_dir():
+        # 4. Optional custom icons: single icon.png/cover.png (auto-resized) and/or exact UWP PNGs
+        if icon_dir and icon_dir.is_dir():
+            single_icon = None
+            for cand_name in ("icon.png", "cover.png", "logo.png"):
+                cand = icon_dir / cand_name
+                if cand.is_file():
+                    single_icon = cand
+                    break
+            if single_icon:
+                print(f"Generating all 5 UWP icons from {single_icon}...")
+                generate_uwp_icons_from_source(single_icon, assets_dir)
+            # Any explicit UWP PNGs in icon_dir override the auto-generated ones
             for icon_name in ICON_NAMES:
-                src_icon = args.icon_dir / icon_name
+                src_icon = icon_dir / icon_name
                 if src_icon.is_file():
                     shutil.copy2(src_icon, assets_dir / icon_name)
                     print(f"Replaced icon: Assets/{icon_name}")
+
+        # 4b. Optional 16:9 bezel / frame PNG
+        if bezel_path and bezel_path.is_file():
+            shutil.copy2(bezel_path, assets_dir / "bezel.png")
+            print(f"Injected optional bezel: {bezel_path} -> Assets/bezel.png")
 
         # 5. Update AppxManifest.xml
         update_manifest(
             manifest_path=staging / "AppxManifest.xml",
             package_name=package_name,
             publisher=args.publisher,
-            version=args.version,
-            display_name=args.title,
-            description=f"{args.title} - ZX Spectrum ({model.upper()})",
+            version=version,
+            display_name=title,
+            description=f"{title} - ZX Spectrum ({model.upper()})",
         )
-        print(f"Updated AppxManifest.xml (Name={package_name}, DisplayName={args.title})")
+        print(f"Updated AppxManifest.xml (Name={package_name}, DisplayName={title}, Version={version})")
 
         if args.layout_only:
             if args.layout_only.exists():

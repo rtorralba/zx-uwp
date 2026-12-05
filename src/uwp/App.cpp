@@ -76,6 +76,13 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
             static_cast<uint32_t>(m_emulator.FrameHeight()));
         m_renderer.SetScanlines(m_config.scanlines);
 
+        const std::filesystem::path pkgRoot(Package::Current().InstalledLocation().Path().c_str());
+        if (m_renderer.LoadBezel(pkgRoot / L"Assets" / L"bezel.png"))
+        {
+            m_renderer.SetBezelEnabled(m_config.bezel);
+            m_overlay.SetHasBezel(true);
+        }
+
         window.SizeChanged([this](CoreWindow const&, WindowSizeChangedEventArgs const& args)
         {
             const Size sz = args.Size();
@@ -147,12 +154,17 @@ struct ZxAppView : implements<ZxAppView, IFrameworkViewSource, IFrameworkView>
                         {
                             m_renderer.SetScanlines(!m_renderer.Scanlines());
                         }
+                        else if (cmd == zx::OverlayCommand::ToggleBezel)
+                        {
+                            m_renderer.SetBezelEnabled(!m_renderer.BezelEnabled());
+                        }
 
                         const uint32_t* frame = m_overlay.Render(
                             m_emulator.Framebuffer(),
                             m_emulator.FrameWidth(),
                             m_emulator.FrameHeight(),
-                            m_renderer.Scanlines());
+                            m_renderer.Scanlines(),
+                            m_renderer.BezelEnabled());
                         m_renderer.RenderFrame(frame);
                     }
                     else
@@ -219,6 +231,7 @@ private:
             rom128_0.empty() ? nullptr : rom128_0.data(), rom128_0.size(),
             rom128_1.empty() ? nullptr : rom128_1.data(), rom128_1.size());
 
+        m_emulator.SetShowBorder(m_config.border);
         m_emulator.Initialize(m_config.model128k ? zx::Model::Spectrum128K : zx::Model::Spectrum48K);
         m_emulator.SetJoystickMode(m_config.controls.mode);
 

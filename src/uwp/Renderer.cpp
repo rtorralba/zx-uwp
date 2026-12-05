@@ -47,6 +47,15 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     return col;
 }
 )";
+
+        constexpr const char* kBezelPixelShaderSrc = R"(
+Texture2D    tex0 : register(t0);
+SamplerState smp0 : register(s0);
+
+float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
+    return tex0.Sample(smp0, uv);
+}
+)";
     }
 
     bool Renderer::Initialize(
@@ -251,6 +260,35 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return false;
         }
 
+        winrt::com_ptr<ID3DBlob> bezelPsBlob;
+        errBlob = nullptr;
+        hr = D3DCompile(
+            kBezelPixelShaderSrc,
+            std::strlen(kBezelPixelShaderSrc),
+            "ZxBezelPS",
+            nullptr,
+            nullptr,
+            "main",
+            "ps_4_0",
+            0,
+            0,
+            bezelPsBlob.put(),
+            errBlob.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        hr = m_device->CreatePixelShader(
+            bezelPsBlob->GetBufferPointer(),
+            bezelPsBlob->GetBufferSize(),
+            nullptr,
+            m_bezelPs.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
         D3D11_SAMPLER_DESC sampDesc{};
         sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
         sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -261,6 +299,29 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         sampDesc.MaxLOD = D3D11_FLOAT32_MAX;
 
         hr = m_device->CreateSamplerState(&sampDesc, m_pointSampler.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        hr = m_device->CreateSamplerState(&sampDesc, m_linearSampler.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        D3D11_BLEND_DESC blendDesc{};
+        blendDesc.RenderTarget[0].BlendEnable = TRUE;
+        blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+
+        hr = m_device->CreateBlendState(&blendDesc, m_alphaBlendState.put());
         if (FAILED(hr))
         {
             return false;
@@ -297,6 +358,148 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
         hr = m_device->CreateShaderResourceView(m_frameTexture.get(), nullptr, m_frameSrv.put());
         return SUCCEEDED(hr);
+    }
+
+    bool Renderer::LoadBezel(const std::filesystem::path& pngPath)
+    {
+        m_bezelSrv = nullptr;
+        m_bezelTexture = nullptr;
+
+        if (!m_device || !std::filesystem::is_regular_file(pngPath))
+        {
+            return false;
+        }
+
+        winrt::com_ptr<IWICImagingFactory> factory;
+        HRESULT hr = CoCreateInstance(
+            CLSID_WICImagingFactory2,
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(factory.put()));
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        winrt::com_ptr<IWICBitmapDecoder> decoder;
+        hr = factory->CreateDecoderFromFilename(
+            pngPath.c_str(),
+            nullptr,
+            GENERIC_READ,
+            WICDecodeMetadataCacheOnDemand,
+            decoder.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        winrt::com_ptr<IWICBitmapFrameDecode> frame;
+        hr = decoder->GetFrame(0, frame.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        UINT w = 0;
+        UINT h = 0;
+        hr = frame->GetSize(&w, &h);
+        if (FAILED(hr) || w == 0 || h == 0)
+        {
+            return false;
+        }
+
+        winrt::com_ptr<IWICFormatConverter> converter;
+        hr = factory->CreateFormatConverter(converter.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        hr = converter->Initialize(
+            frame.get(),
+            GUID_WICPixelFormat32bppRGBA,
+            WICBitmapDitherTypeNone,
+            nullptr,
+            0.0,
+            WICBitmapPaletteTypeCustom);
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        const UINT stride = w * 4;
+        std::vector<uint8_t> pixels(static_cast<size_t>(stride) * static_cast<size_t>(h));
+        hr = converter->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        // If the center pixel is transparent, draw bezel OVER the 4:3 screen (true CRT/overlay frame);
+        // if opaque, draw bezel BEHIND the 4:3 screen (16:9 side-art wallpaper).
+        const size_t centerOffset = (static_cast<size_t>(h / 2) * w + (w / 2)) * 4 + 3;
+        m_bezelOverlay = (pixels[centerOffset] < 250);
+
+        D3D11_TEXTURE2D_DESC texDesc{};
+        texDesc.Width = w;
+        texDesc.Height = h;
+        texDesc.MipLevels = 1;
+        texDesc.ArraySize = 1;
+        texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        texDesc.SampleDesc.Count = 1;
+        texDesc.Usage = D3D11_USAGE_IMMUTABLE;
+        texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA initData{};
+        initData.pSysMem = pixels.data();
+        initData.SysMemPitch = stride;
+
+        hr = m_device->CreateTexture2D(&texDesc, &initData, m_bezelTexture.put());
+        if (FAILED(hr))
+        {
+            return false;
+        }
+
+        hr = m_device->CreateShaderResourceView(m_bezelTexture.get(), nullptr, m_bezelSrv.put());
+        return SUCCEEDED(hr);
+    }
+
+    void Renderer::DrawBezelPass()
+    {
+        D3D11_VIEWPORT fullVp{};
+        fullVp.TopLeftX = 0.0f;
+        fullVp.TopLeftY = 0.0f;
+        fullVp.Width = static_cast<float>(m_backbufferWidth);
+        fullVp.Height = static_cast<float>(m_backbufferHeight);
+        fullVp.MinDepth = 0.0f;
+        fullVp.MaxDepth = 1.0f;
+
+        m_context->RSSetViewports(1, &fullVp);
+        m_context->IASetInputLayout(nullptr);
+        m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_context->VSSetShader(m_vs.get(), nullptr, 0);
+        m_context->PSSetShader(m_bezelPs.get(), nullptr, 0);
+
+        ID3D11ShaderResourceView* srv = m_bezelSrv.get();
+        ID3D11SamplerState* sampler = m_linearSampler.get();
+        m_context->PSSetShaderResources(0, 1, &srv);
+        m_context->PSSetSamplers(0, 1, &sampler);
+
+        if (m_bezelOverlay)
+        {
+            const float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            m_context->OMSetBlendState(m_alphaBlendState.get(), blendFactor, 0xFFFFFFFF);
+        }
+        else
+        {
+            m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        }
+
+        m_context->Draw(3, 0);
+
+        m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        ID3D11ShaderResourceView* nullSrv = nullptr;
+        m_context->PSSetShaderResources(0, 1, &nullSrv);
     }
 
     void Renderer::UpdateViewport()
@@ -388,6 +591,14 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         ID3D11RenderTargetView* rtv = m_rtv.get();
         m_context->OMSetRenderTargets(1, &rtv, nullptr);
         m_context->ClearRenderTargetView(rtv, clearColor);
+
+        // Background bezel pass (if opaque 16:9 side-art)
+        if (m_bezelEnabled && m_bezelSrv && !m_bezelOverlay)
+        {
+            DrawBezelPass();
+        }
+
+        m_context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         m_context->RSSetViewports(1, &m_viewport);
 
         m_context->IASetInputLayout(nullptr);
@@ -404,9 +615,14 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
         m_context->Draw(3, 0);
 
-        // Unbind SRV to keep D3D11 debug layer happy
         ID3D11ShaderResourceView* nullSrv = nullptr;
         m_context->PSSetShaderResources(0, 1, &nullSrv);
+
+        // Foreground bezel pass (if transparent CRT/overlay frame)
+        if (m_bezelEnabled && m_bezelSrv && m_bezelOverlay)
+        {
+            DrawBezelPass();
+        }
 
         m_swapChain->Present(1, 0);
     }

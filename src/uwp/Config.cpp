@@ -147,6 +147,8 @@ namespace zx
 
         TryGetString(root, L"title", cfg.title);
         TryGetString(root, L"file", cfg.file);
+        TryGetBool(root, L"border", cfg.border);
+        TryGetBool(root, L"bezel", cfg.bezel);
         TryGetBool(root, L"scanlines", cfg.scanlines);
 
         std::string modelStr;

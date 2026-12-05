@@ -35,13 +35,14 @@ namespace zx
             Close();
             return OverlayCommand::Resume;
         }
+        const int count = ItemCount();
         if (nav.up)
         {
-            m_selected = (m_selected + kItemCount - 1) % kItemCount;
+            m_selected = (m_selected + count - 1) % count;
         }
         if (nav.down)
         {
-            m_selected = (m_selected + 1) % kItemCount;
+            m_selected = (m_selected + 1) % count;
         }
         if (nav.confirm)
         {
@@ -55,6 +56,8 @@ namespace zx
                 return OverlayCommand::Restart;
             case 2:
                 return OverlayCommand::ToggleScanlines;
+            case 3:
+                return OverlayCommand::ToggleBezel;
             default:
                 break;
             }
@@ -142,7 +145,8 @@ namespace zx
         const uint32_t* srcFramebuffer,
         int width,
         int height,
-        bool scanlinesEnabled)
+        bool scanlinesEnabled,
+        bool bezelEnabled)
     {
         m_width = width;
         m_height = height;
@@ -154,11 +158,11 @@ namespace zx
             m_composite[i] = DimPixel(srcFramebuffer[i]);
         }
 
-        // Centered panel (184 x 96)
-        constexpr int kBoxW = 184;
-        constexpr int kBoxH = 96;
-        const int bx = (width - kBoxW) / 2;
-        const int by = (height - kBoxH) / 2;
+        const int itemCount = ItemCount();
+        const int boxW = 184;
+        const int boxH = 48 + itemCount * 16;
+        const int bx = (width - boxW) / 2;
+        const int by = (height - boxH) / 2;
 
         const uint32_t cBorder = Rgba(0xD7, 0xD7, 0xD7);
         const uint32_t cBg     = Rgba(0x10, 0x10, 0x18);
@@ -167,25 +171,26 @@ namespace zx
         const uint32_t cNormal = Rgba(0xC0, 0xC0, 0xC0);
         const uint32_t cHint   = Rgba(0x80, 0x80, 0x90);
 
-        DrawRect(bx - 2, by - 2, kBoxW + 4, kBoxH + 4, cBorder);
-        DrawRect(bx, by, kBoxW, kBoxH, cBg);
+        DrawRect(bx - 2, by - 2, boxW + 4, boxH + 4, cBorder);
+        DrawRect(bx, by, boxW, boxH, cBg);
 
         // Classic 4-color ZX accent bar across top of panel
-        const int segW = kBoxW / 4;
+        const int segW = boxW / 4;
         DrawRect(bx, by, segW, 3, Rgba(0xD7, 0x00, 0x00));
         DrawRect(bx + segW, by, segW, 3, Rgba(0xD7, 0xD7, 0x00));
         DrawRect(bx + segW * 2, by, segW, 3, Rgba(0x00, 0xD7, 0x00));
-        DrawRect(bx + segW * 3, by, kBoxW - segW * 3, 3, Rgba(0x00, 0xD7, 0xD7));
+        DrawRect(bx + segW * 3, by, boxW - segW * 3, 3, Rgba(0x00, 0xD7, 0xD7));
 
         DrawText(bx + 72, by + 11, "PAUSA", cTitle);
 
-        const char* items[kItemCount] = {
+        const char* items[4] = {
             "CONTINUAR",
             "REINICIAR",
-            scanlinesEnabled ? "SCANLINES: ON" : "SCANLINES: OFF"
+            scanlinesEnabled ? "SCANLINES: ON" : "SCANLINES: OFF",
+            bezelEnabled ? "MARCO: ON" : "MARCO: OFF"
         };
 
-        for (int i = 0; i < kItemCount; ++i)
+        for (int i = 0; i < itemCount; ++i)
         {
             const int iy = by + 30 + i * 16;
             const bool isSel = (i == m_selected);
@@ -196,7 +201,7 @@ namespace zx
             DrawText(bx + 26, iy, items[i], isSel ? cSel : cNormal);
         }
 
-        DrawText(bx + 32, by + 82, "A:OK  B:VOLVER", cHint);
+        DrawText(bx + 32, by + boxH - 14, "A:OK  B:VOLVER", cHint);
 
         return m_composite.data();
     }
